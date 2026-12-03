@@ -22,6 +22,7 @@ import {
 import { BandBadge, StatusPill } from "@/components/BandBadge";
 import { HighlightablePassage } from "@/components/HighlightablePassage";
 import { formatTask1DataSummary, Task1Visual } from "@/components/Task1Visual";
+import { unlockAudioElement } from "@/lib/audio-unlock";
 import {
   LISTENING_EXERCISES,
   READING_PASSAGES,
@@ -448,6 +449,7 @@ export default function ExamSimulatorPage() {
         if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
         audioUrlRef.current = url;
         if (audioRef.current) {
+          audioRef.current.muted = false;
           audioRef.current.src = url;
           audioRef.current.playbackRate = 1.0;
           audioRef.current.load();
@@ -465,6 +467,10 @@ export default function ExamSimulatorPage() {
   );
 
   const startExam = async () => {
+    // Synchronously unlock the persistent <audio> element inside the click gesture
+    // so Stage 1 Listening can auto-play cleanly after the preview countdown!
+    unlockAudioElement(audioRef.current);
+
     setPreparingExam(true);
     setGlobalError(null);
     setResults({});
@@ -564,10 +570,17 @@ export default function ExamSimulatorPage() {
   const triggerListeningPlayback = useCallback(async () => {
     setListeningPhase("playing");
     setSecondsLeft(0);
-    if (audioRef.current && audioUrlRef.current) {
+    const el = audioRef.current;
+    const url = audioUrlRef.current;
+    if (el && url) {
       try {
-        audioRef.current.playbackRate = 1.0;
-        await audioRef.current.play();
+        el.muted = false;
+        if (el.src !== url) {
+          el.src = url;
+          el.load();
+        }
+        el.playbackRate = 1.0;
+        await el.play();
         setListeningNeedsTap(false);
       } catch {
         setListeningNeedsTap(true);
@@ -966,12 +979,20 @@ export default function ExamSimulatorPage() {
         ref={audioRef}
         preload="auto"
         onLoadedMetadata={(e) => {
-          if (Number.isFinite(e.currentTarget.duration)) {
+          if (
+            e.currentTarget.src.startsWith("blob:") &&
+            Number.isFinite(e.currentTarget.duration)
+          ) {
             setAudioDuration(e.currentTarget.duration);
           }
         }}
-        onTimeUpdate={(e) => setAudioCurrentTime(e.currentTarget.currentTime)}
-        onEnded={() => {
+        onTimeUpdate={(e) => {
+          if (e.currentTarget.src.startsWith("blob:")) {
+            setAudioCurrentTime(e.currentTarget.currentTime);
+          }
+        }}
+        onEnded={(e) => {
+          if (!e.currentTarget.src.startsWith("blob:")) return;
           setListeningPhase("review");
           setSecondsLeft(timing.listeningReviewSec);
         }}
@@ -1229,7 +1250,9 @@ export default function ExamSimulatorPage() {
               </div>
               <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">
                 {listeningPhase === "preview"
-                  ? `Previewing Questions (${secondsLeft}s before audio starts)`
+                  ? secondsLeft > 0
+                    ? `Previewing Questions (${secondsLeft}s before audio starts)`
+                    : "Synthesizing Exam Audio — Starting Automatically..."
                   : listeningPhase === "playing"
                     ? "Playing Once — No Pause / No Replay"
                     : `Final Answer Check (${secondsLeft}s before auto-advance)`}
@@ -1237,13 +1260,29 @@ export default function ExamSimulatorPage() {
             </div>
             <p className="text-xs text-slate-600">{listeningEx.context}</p>
 
+            {globalError && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <span>{globalError}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGlobalError(null);
+                    void beginListeningStage(listeningEx, timing);
+                  }}
+                  className="rounded bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700"
+                >
+                  Retry Audio
+                </button>
+              </div>
+            )}
+
             {listeningNeedsTap && (
               <button
                 onClick={() => void triggerListeningPlayback()}
-                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white"
+                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white animate-pulse"
               >
                 <Play className="h-4 w-4 fill-current" />
-                Click to Start Exam Audio Now
+                Browser blocked autoplay — Click here to start Exam Audio
               </button>
             )}
 

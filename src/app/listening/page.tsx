@@ -22,6 +22,7 @@ import {
   RoadmapStepBanner,
 } from "@/components/RoadmapStepBanner";
 import { useTrainingMode } from "@/components/TrainingModeContext";
+import { unlockAudioElement } from "@/lib/audio-unlock";
 import {
   LISTENING_EXERCISES,
   type ListeningExercise,
@@ -73,7 +74,11 @@ function ListeningSimulatorContent() {
   const [practiceStrictToggle, setPracticeStrictToggle] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [hasCompletedPlayback, setHasCompletedPlayback] = useState(false);
+  const [examPreviewSeconds, setExamPreviewSeconds] = useState<number | null>(
+    null
+  );
   const [examReviewSeconds, setExamReviewSeconds] = useState<number | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   // Effective strict mode: always locked ON in Exam Mode, user-choice in Practice Mode
   const strictExamMode = isExamMode ? true : practiceStrictToggle;
@@ -105,6 +110,8 @@ function ListeningSimulatorContent() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const autogenRef = useRef(false);
+  const examAutoStartedForRef = useRef<string | null>(null);
+  const playAudioRef = useRef<() => Promise<void>>(async () => {});
 
   const activeExercise =
     exercises.find((e) => e.id === selectedId) ?? exercises[0];
@@ -124,6 +131,62 @@ function ListeningSimulatorContent() {
       audioRef.current.playbackRate = effectivePlaybackRate;
     }
   }, [effectivePlaybackRate]);
+
+  // Unlock the persistent <audio> element on the very first user gesture anywhere
+  // on the page (including toggling Exam Mode in the Navbar) so auto-play succeeds.
+  useEffect(() => {
+    const onGesture = () => {
+      unlockAudioElement(audioRef.current);
+      window.removeEventListener("pointerdown", onGesture);
+      window.removeEventListener("keydown", onGesture);
+    };
+    window.addEventListener("pointerdown", onGesture, { once: true });
+    window.addEventListener("keydown", onGesture, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onGesture);
+      window.removeEventListener("keydown", onGesture);
+    };
+  }, []);
+
+  // Exam Mode: auto-start 15s preview countdown & pre-fetch MP3, then auto-play at 0s
+  useEffect(() => {
+    if (!isExamMode || graded || hasCompletedPlayback || isPlaying || loadingAudio) {
+      return;
+    }
+    if (!activeExercise) return;
+    const key = activeExercise.id;
+    if (examAutoStartedForRef.current === key) return;
+
+    if (examPreviewSeconds === null) {
+      const startTimer = setTimeout(() => {
+        setExamPreviewSeconds(15);
+      }, 0);
+      return () => clearTimeout(startTimer);
+    }
+
+    if (examPreviewSeconds <= 0) {
+      examAutoStartedForRef.current = key;
+      const fireTimer = setTimeout(() => {
+        void playAudioRef.current();
+      }, 0);
+      return () => clearTimeout(fireTimer);
+    }
+
+    const id = setInterval(() => {
+      setExamPreviewSeconds((prev) =>
+        prev !== null && prev > 0 ? prev - 1 : 0
+      );
+    }, 1000);
+    return () => clearInterval(id);
+  }, [
+    isExamMode,
+    graded,
+    hasCompletedPlayback,
+    isPlaying,
+    loadingAudio,
+    activeExercise,
+    examPreviewSeconds,
+  ]);
 
   // Exam Mode: 20-second answer check countdown after recording finishes -> auto-submit!
   const handleSubmitRef = useRef<() => void>(() => {});
@@ -200,7 +263,10 @@ function ListeningSimulatorContent() {
     setCurrentTime(0);
     setDuration(0);
     setHasCompletedPlayback(false);
+    setExamPreviewSeconds(null);
     setExamReviewSeconds(null);
+    setAutoplayBlocked(false);
+    examAutoStartedForRef.current = null;
   }
 
   function selectExercise(ex: ListeningExercise) {
@@ -220,20 +286,28 @@ function ListeningSimulatorContent() {
     }
 
     setError(null);
+    setAutoplayBlocked(false);
+    setExamPreviewSeconds(null);
+    examAutoStartedForRef.current = activeExercise.id;
     if (!startedAt) setStartedAt(Date.now());
 
     // If audio is already fetched for this exercise, play / resume immediately
     if (audioUrl && audioForExerciseId === activeExercise.id && audioRef.current) {
       try {
-        audioRef.current.playbackRate = playbackRate;
+        audioRef.current.muted = false;
+        audioRef.current.playbackRate = effectivePlaybackRate;
         await audioRef.current.play();
         setIsPlaying(true);
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? `Could not start audio playback: ${err.message}`
-            : "Could not start audio playback."
-        );
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          setAutoplayBlocked(true);
+        } else {
+          setError(
+            err instanceof Error
+              ? `Could not start audio playback: ${err.message}`
+              : "Could not start audio playback."
+          );
+        }
       }
       return;
     }
@@ -275,11 +349,23 @@ function ListeningSimulatorContent() {
 
       const audioEl = audioRef.current;
       if (audioEl) {
+        audioEl.muted = false;
         audioEl.src = url;
-        audioEl.playbackRate = playbackRate;
+        audioEl.playbackRate = effectivePlaybackRate;
         audioEl.load();
-        await audioEl.play();
-        setIsPlaying(true);
+        try {
+          await audioEl.play();
+          setIsPlaying(true);
+        } catch (playErr) {
+          if (
+            playErr instanceof DOMException &&
+            playErr.name === "NotAllowedError"
+          ) {
+            setAutoplayBlocked(true);
+          } else {
+            throw playErr;
+          }
+        }
       }
     } catch (err) {
       setError(
@@ -402,6 +488,9 @@ function ListeningSimulatorContent() {
     handleSubmitRef.current = () => {
       void handleSubmit();
     };
+    playAudioRef.current = async () => {
+      await playAudio();
+    };
   });
 
   const progressPct =
@@ -424,23 +513,34 @@ function ListeningSimulatorContent() {
         preload="auto"
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
+          if (!el.src.startsWith("blob:")) return;
           if (Number.isFinite(el.duration) && el.duration > 0) {
             setDuration(el.duration);
           }
-          el.playbackRate = playbackRate;
+          el.playbackRate = effectivePlaybackRate;
         }}
         onDurationChange={(e) => {
           const el = e.currentTarget;
+          if (!el.src.startsWith("blob:")) return;
           if (Number.isFinite(el.duration) && el.duration > 0) {
             setDuration(el.duration);
           }
         }}
         onTimeUpdate={(e) => {
+          if (!e.currentTarget.src.startsWith("blob:")) return;
           setCurrentTime(e.currentTarget.currentTime);
         }}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
-        onEnded={() => {
+        onPlay={(e) => {
+          if (!e.currentTarget.src.startsWith("blob:")) return;
+          setIsPlaying(true);
+          setAutoplayBlocked(false);
+        }}
+        onPause={(e) => {
+          if (!e.currentTarget.src.startsWith("blob:")) return;
+          setIsPlaying(false);
+        }}
+        onEnded={(e) => {
+          if (!e.currentTarget.src.startsWith("blob:")) return;
           setIsPlaying(false);
           setHasCompletedPlayback(true);
           if (duration > 0) setCurrentTime(duration);
@@ -448,7 +548,8 @@ function ListeningSimulatorContent() {
             setExamReviewSeconds(20);
           }
         }}
-        onError={() => {
+        onError={(e) => {
+          if (!e.currentTarget.src.startsWith("blob:")) return;
           setIsPlaying(false);
           setError("Audio playback encountered an error. Click Play Recording to retry.");
         }}
@@ -557,7 +658,12 @@ function ListeningSimulatorContent() {
                   <span className="rounded-full bg-rose-100 px-3 py-1 font-bold text-rose-700">
                     {examReviewSeconds !== null && !graded
                       ? `Exam Mode · Auto-submitting in ${examReviewSeconds}s`
-                      : "Exam Mode · 1 Play · 1.0× Locked · Auto-Submits"}
+                      : examPreviewSeconds !== null &&
+                          examPreviewSeconds > 0 &&
+                          !isPlaying &&
+                          !hasCompletedPlayback
+                        ? `Exam Mode · Audio auto-starts in ${examPreviewSeconds}s`
+                        : "Exam Mode · 1 Play · 1.0× Locked · Auto-Submits"}
                   </span>
                 ) : (
                   <>
@@ -585,6 +691,22 @@ function ListeningSimulatorContent() {
                 )}
               </div>
             </div>
+
+            {isExamMode && autoplayBlocked && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+                <span className="font-semibold">
+                  Your browser blocked automatic audio playback because the page had no prior click.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void playAudio()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 animate-pulse"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Start Exam Audio Now
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4">
               {loadingAudio ? (
