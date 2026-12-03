@@ -13,7 +13,7 @@ const task1GenSchema = z.object({
   prompt: z.string(),
   tips: z.array(z.string()).min(2).max(4),
   chartData: z.object({
-    chartType: z.enum(["bar", "table"]),
+    chartType: z.enum(["bar", "table", "line", "pie"]),
     unit: z.string(),
     categories: z.array(z.string()).min(3).max(6),
     series: z
@@ -45,12 +45,12 @@ export async function POST(request: NextRequest) {
 Return ONLY valid JSON:
 {
   "title": "Short title",
-  "category": "Bar Chart Comparison or Table Comparison",
+  "category": "Line Graph / Pie Chart / Bar Chart / Table Comparison",
   "prompt": "Official IELTS style Task 1 prompt ending with: Summarise the information by selecting and reporting the main features, and make comparisons where relevant.",
   "tips": ["Tip 1", "Tip 2", "Tip 3"],
   "chartData": {
-    "chartType": "bar" or "table",
-    "unit": "%" or "millions" or "hours/week",
+    "chartType": "line" or "pie" or "bar" or "table",
+    "unit": "%" or "thousands" or "hours/week",
     "categories": ["Cat1", "Cat2", "Cat3", "Cat4"],
     "series": [
       { "name": "2015", "values": [12, 34, 45, 22] },
@@ -58,7 +58,7 @@ Return ONLY valid JSON:
     ]
   }
 }
-Ensure every series has the EXACT same number of values as categories.`,
+For "line" charts, categories MUST be chronological years (e.g. ["2005","2010","2015","2020","2025"]) and series are the lines compared. For "pie" charts, each series' values MUST sum to 100 (%). Ensure every series has the EXACT same number of values as categories.`,
         userPrompt: `Generate a fresh IELTS Academic Writing Task 1 prompt${body.topicHint ? ` related to "${body.topicHint}"` : " on an academic topic like demographics, energy, education, transport, health, or technology"}.`,
         schema: task1GenSchema,
         temperature: 0.7,

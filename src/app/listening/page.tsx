@@ -59,8 +59,10 @@ function ListeningSimulatorContent() {
     LISTENING_EXERCISES.find((e) => e.id === requestedExerciseId) ??
     LISTENING_EXERCISES[0];
   const autogenParam = searchParams.get("autogen");
-  const autogenSection: "section3" | "section4" | null =
-    autogenParam === "section3" || autogenParam === "section4"
+  const autogenSection: "section1" | "section3" | "section4" | null =
+    autogenParam === "section1" ||
+    autogenParam === "section3" ||
+    autogenParam === "section4"
       ? autogenParam
       : null;
 
@@ -322,7 +324,9 @@ function ListeningSimulatorContent() {
     setCurrentTime(ratio * duration);
   }
 
-  async function handleGenerate(sectionType: "section3" | "section4") {
+  async function handleGenerate(
+    sectionType: "section1" | "section3" | "section4"
+  ) {
     setGenerating(true);
     setError(null);
     try {
@@ -463,11 +467,23 @@ function ListeningSimulatorContent() {
             Listening Exam Simulator
           </h1>
           <p className="text-sm text-slate-600">
-            Natural British multi-speaker neural audio with IELTS-style distractors, self-corrections, and Strict Exam Mode (1 play).
+            Multi-accent neural audio (British, Australian &amp; North American) across Section 1 Form/Spelling, Section 3 Discussions, and Section 4 Lectures.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => handleGenerate("section1")}
+            disabled={generating}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-50"
+          >
+            {generating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            New AI Sec 1 Form
+          </button>
           <button
             onClick={() => handleGenerate("section3")}
             disabled={generating}
@@ -526,7 +542,7 @@ function ListeningSimulatorContent() {
               <div>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
                   <Volume2 className="h-3 w-3" />
-                  {activeExercise.section} · Neural British Audio
+                  {activeExercise.section} · Multi-Accent Neural Audio
                 </span>
                 <h2 className="mt-1.5 text-lg font-bold text-slate-900">
                   {activeExercise.title}
@@ -728,6 +744,9 @@ function ListeningSimulatorContent() {
                       <input
                         type="text"
                         disabled={Boolean(graded)}
+                        spellCheck={!isExamMode}
+                        autoCorrect={isExamMode ? "off" : "on"}
+                        autoComplete="off"
                         value={answers[q.id] ?? ""}
                         onChange={(e) =>
                           setAnswers((prev) => ({

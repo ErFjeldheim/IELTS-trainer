@@ -477,19 +477,29 @@ function WritingLabContent() {
               )}
             </div>
 
-            <div
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                wordCount >= minWords
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "bg-amber-50 text-amber-800"
-              }`}
-            >
-              {wordCount} / {minWords} words min
+            <div className="flex items-center gap-2">
+              {isExamMode && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                  Spellcheck OFF
+                </span>
+              )}
+              <div
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  wordCount >= minWords
+                    ? "bg-emerald-50 text-emerald-700"
+                    : "bg-amber-50 text-amber-800"
+                }`}
+              >
+                {wordCount} / {minWords} words min
+              </div>
             </div>
           </div>
 
           <textarea
             value={essay}
+            spellCheck={!isExamMode}
+            autoCorrect={isExamMode ? "off" : "on"}
+            autoCapitalize={isExamMode ? "off" : "sentences"}
             onChange={(e) => {
               setEssay(e.target.value);
               if (!timerRunning && e.target.value.length > 0 && elapsedSeconds === 0) {

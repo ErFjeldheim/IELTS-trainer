@@ -1,16 +1,18 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Clock,
+  Layers,
   Loader2,
   Send,
   Sparkles,
   XCircle,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import { HighlightablePassage } from "@/components/HighlightablePassage";
 import {
   markRoadmapStepComplete,
   RoadmapStepBanner,
@@ -44,6 +46,9 @@ function ReadingExamContent() {
     READING_PASSAGES[0];
   const shouldAutogen = searchParams.get("autogen") === "1";
 
+  const [staminaMode, setStaminaMode] = useState(false);
+  const [staminaTabIdx, setStaminaTabIdx] = useState(0);
+
   const [passages, setPassages] = useState<ReadingPassage[]>(READING_PASSAGES);
   const [selectedId, setSelectedId] = useState<string>(initialPassage.id);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -58,14 +63,34 @@ function ReadingExamContent() {
   const [submitting, setSubmitting] = useState(false);
   const [graded, setGraded] = useState<GradedResult | null>(null);
   const [roadmapCompleted, setRoadmapCompleted] = useState(false);
-  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
+  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const autogenRef = useRef(false);
   const autoSubmittedRef = useRef(false);
   const handleSubmitRef = useRef<() => void>(() => {});
 
-  const activePassage =
-    passages.find((p) => p.id === selectedId) ?? passages[0];
+  const staminaPassages = useMemo(() => passages.slice(0, 3), [passages]);
+
+  const activePassage = staminaMode
+    ? (staminaPassages[staminaTabIdx] ?? staminaPassages[0])
+    : (passages.find((p) => p.id === selectedId) ?? passages[0]);
+
+  const staminaTotalQuestions = useMemo(
+    () => staminaPassages.reduce((acc, p) => acc + p.questions.length, 0),
+    [staminaPassages]
+  );
+
+  const staminaAnsweredCount = useMemo(() => {
+    let count = 0;
+    for (const p of staminaPassages) {
+      for (const q of p.questions) {
+        if ((answers[`${p.id}:${q.id}`] ?? "").trim().length > 0) count += 1;
+      }
+    }
+    return count;
+  }, [staminaPassages, answers]);
 
   useEffect(() => {
     if (!shouldAutogen || autogenRef.current) return;
@@ -78,7 +103,8 @@ function ReadingExamContent() {
     })
       .then(async (res) => {
         const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to generate passage");
+        if (!res.ok)
+          throw new Error(json.error || "Failed to generate passage");
         if (active && json.passage) {
           const newPassage: ReadingPassage = json.passage;
           setPassages((prev) => [newPassage, ...prev]);
@@ -126,11 +152,24 @@ function ReadingExamContent() {
   }, [isExamMode, secondsLeft, graded, submitting]);
 
   function selectPassage(p: ReadingPassage) {
+    setStaminaMode(false);
     setSelectedId(p.id);
     setAnswers({});
     setGraded(null);
     setError(null);
     setSecondsLeft(p.recommendedMinutes * 60);
+    setElapsedSeconds(0);
+    setTimerRunning(false);
+    autoSubmittedRef.current = false;
+  }
+
+  function enableStaminaMode() {
+    setStaminaMode(true);
+    setStaminaTabIdx(0);
+    setAnswers({});
+    setGraded(null);
+    setError(null);
+    setSecondsLeft(45 * 60);
     setElapsedSeconds(0);
     setTimerRunning(false);
     autoSubmittedRef.current = false;
@@ -165,21 +204,36 @@ function ReadingExamContent() {
     setSubmitting(true);
     setTimerRunning(false);
     setError(null);
+
+    const payloadQuestions = staminaMode
+      ? staminaPassages.flatMap((p, pIdx) =>
+          p.questions.map((q) => ({
+            id: `${p.id}:${q.id}`,
+            prompt: `[P${pIdx + 1}] ${q.prompt}`,
+            acceptedAnswers: q.acceptedAnswers,
+            explanation: q.explanation,
+            userAnswer: answers[`${p.id}:${q.id}`] ?? "",
+          }))
+        )
+      : activePassage.questions.map((q) => ({
+          id: q.id,
+          prompt: q.prompt,
+          acceptedAnswers: q.acceptedAnswers,
+          explanation: q.explanation,
+          userAnswer: answers[q.id] ?? "",
+        }));
+
     try {
       const res = await fetch("/api/reading/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          passageId: activePassage.id,
-          title: activePassage.title,
+          passageId: staminaMode ? "stamina-3-passages" : activePassage.id,
+          title: staminaMode
+            ? `3-Passage Stamina Test (${payloadQuestions.length} Qs)`
+            : activePassage.title,
           durationSeconds: elapsedSeconds,
-          questions: activePassage.questions.map((q) => ({
-            id: q.id,
-            prompt: q.prompt,
-            acceptedAnswers: q.acceptedAnswers,
-            explanation: q.explanation,
-            userAnswer: answers[q.id] ?? "",
-          })),
+          questions: payloadQuestions,
         }),
       });
       const json = await res.json();
@@ -218,21 +272,35 @@ function ReadingExamContent() {
         bandScore={graded?.overallBand ?? null}
         nextStepOverride={nextRoadmapStep}
       />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
             Academic Reading Exam
           </h1>
           <p className="text-sm text-slate-600">
-            Timed Academic passages with True/False/Not Given, MCQ, and Short Answer — scaled to the official 40-question IELTS Academic Band table.
+            Split-pane Academic passages with TFNG, Yes/No/Not Given, Matching Headings, MCQ, Short Answer, and sentence highlighting.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={enableStaminaMode}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition ${
+              staminaMode
+                ? "border-sky-600 bg-sky-600 text-white"
+                : "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            3-Passage Stamina (45m · {staminaTotalQuestions} Qs)
+          </button>
+
           <input
             value={topicHint}
             onChange={(e) => setTopicHint(e.target.value)}
-            placeholder="Optional AI topic (e.g. robotics)..."
+            placeholder="Optional AI topic..."
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
           />
           <button
@@ -251,21 +319,49 @@ function ReadingExamContent() {
       </div>
 
       {/* Passage Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {passages.map((p) => (
-          <button
-            key={p.id}
-            onClick={() => selectPassage(p)}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-              activePassage?.id === p.id
-                ? "border-sky-600 bg-sky-50 text-sky-800"
-                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            {p.title}
-          </button>
-        ))}
-      </div>
+      {staminaMode ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {staminaPassages.map((p, idx) => {
+              const pAnswered = p.questions.filter(
+                (q) => (answers[`${p.id}:${q.id}`] ?? "").trim().length > 0
+              ).length;
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => setStaminaTabIdx(idx)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    staminaTabIdx === idx
+                      ? "border-sky-600 bg-sky-600 text-white"
+                      : "border-sky-200 bg-white text-sky-800 hover:bg-sky-100"
+                  }`}
+                >
+                  Passage {idx + 1} ({pAnswered}/{p.questions.length})
+                </button>
+              );
+            })}
+          </div>
+          <div className="text-xs font-bold text-sky-900">
+            Total Answered: {staminaAnsweredCount} / {staminaTotalQuestions}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {passages.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => selectPassage(p)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                activePassage?.id === p.id
+                  ? "border-sky-600 bg-sky-50 text-sky-800"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {p.title}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
@@ -275,29 +371,23 @@ function ReadingExamContent() {
 
       {activePassage && (
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Academic Passage */}
+          {/* Left: Academic Passage with IELTS Highlighter */}
           <article className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-6 space-y-4 lg:max-h-[75vh] lg:overflow-y-auto">
             <div>
               <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
-                {activePassage.topic}
+                {staminaMode
+                  ? `Passage ${staminaTabIdx + 1} of ${staminaPassages.length} · ${activePassage.topic}`
+                  : activePassage.topic}
               </span>
               <h2 className="mt-2 text-xl font-bold text-slate-900">
                 {activePassage.title}
               </h2>
             </div>
 
-            <div className="space-y-4">
-              {activePassage.paragraphs.map((para) => (
-                <div key={para.label} className="flex gap-3">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-bold text-slate-700">
-                    {para.label}
-                  </span>
-                  <p className="text-sm leading-relaxed text-slate-800">
-                    {para.text}
-                  </p>
-                </div>
-              ))}
-            </div>
+            <HighlightablePassage
+              passageId={activePassage.id}
+              paragraphs={activePassage.paragraphs}
+            />
           </article>
 
           {/* Right: Questions */}
@@ -331,10 +421,15 @@ function ReadingExamContent() {
 
             <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
               {activePassage.questions.map((q, idx) => {
-                const resItem = graded?.results.find((r) => r.id === q.id);
+                const answerKey = staminaMode
+                  ? `${activePassage.id}:${q.id}`
+                  : q.id;
+                const resItem = graded?.results.find(
+                  (r) => r.id === answerKey
+                );
                 return (
                   <div
-                    key={q.id}
+                    key={answerKey}
                     className={`rounded-lg border p-3.5 text-sm ${
                       resItem
                         ? resItem.isCorrect
@@ -354,13 +449,16 @@ function ReadingExamContent() {
                       <input
                         type="text"
                         disabled={Boolean(graded)}
-                        value={answers[q.id] ?? ""}
+                        spellCheck={!isExamMode}
+                        autoCorrect={isExamMode ? "off" : "on"}
+                        autoComplete="off"
+                        value={answers[answerKey] ?? ""}
                         onChange={(e) => {
                           if (!timerRunning && elapsedSeconds === 0)
                             setTimerRunning(true);
                           setAnswers((prev) => ({
                             ...prev,
-                            [q.id]: e.target.value,
+                            [answerKey]: e.target.value,
                           }));
                         }}
                         placeholder="Type your exact answer..."
@@ -372,20 +470,23 @@ function ReadingExamContent() {
                           <label
                             key={opt}
                             className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition ${
-                              answers[q.id] === opt
+                              answers[answerKey] === opt
                                 ? "border-sky-500 bg-sky-50 font-semibold text-sky-900"
                                 : "border-slate-200 hover:bg-slate-50"
                             }`}
                           >
                             <input
                               type="radio"
-                              name={q.id}
+                              name={answerKey}
                               disabled={Boolean(graded)}
-                              checked={answers[q.id] === opt}
+                              checked={answers[answerKey] === opt}
                               onChange={() => {
                                 if (!timerRunning && elapsedSeconds === 0)
                                   setTimerRunning(true);
-                                setAnswers((prev) => ({ ...prev, [q.id]: opt }));
+                                setAnswers((prev) => ({
+                                  ...prev,
+                                  [answerKey]: opt,
+                                }));
                               }}
                             />
                             <span>{opt}</span>
@@ -415,6 +516,32 @@ function ReadingExamContent() {
                 );
               })}
 
+              {staminaMode && !graded && (
+                <div className="flex items-center justify-between pt-1">
+                  <button
+                    type="button"
+                    disabled={staminaTabIdx === 0}
+                    onClick={() => setStaminaTabIdx((i) => Math.max(0, i - 1))}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 disabled:opacity-40"
+                  >
+                    ← Previous Passage
+                  </button>
+                  {staminaTabIdx < staminaPassages.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStaminaTabIdx((i) =>
+                          Math.min(staminaPassages.length - 1, i + 1)
+                        )
+                      }
+                      className="rounded-lg bg-sky-100 px-3 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-200"
+                    >
+                      Next Passage →
+                    </button>
+                  )}
+                </div>
+              )}
+
               {!graded ? (
                 <button
                   onClick={handleSubmit}
@@ -426,7 +553,9 @@ function ReadingExamContent() {
                   ) : (
                     <Send className="h-4 w-4" />
                   )}
-                  Submit &amp; Calculate Reading Band
+                  {staminaMode
+                    ? `Submit All 3 Passages (${staminaAnsweredCount}/${staminaTotalQuestions})`
+                    : "Submit & Calculate Reading Band"}
                 </button>
               ) : (
                 <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 flex flex-wrap items-center justify-between gap-3">

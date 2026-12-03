@@ -10,6 +10,7 @@ const audioReqSchema = z.object({
       z.object({
         speaker: z.string().trim().min(1).max(80),
         role: z.enum(["female", "male", "lecturer"]),
+        accent: z.enum(["gb", "au", "us"]).optional(),
         text: z.string().trim().min(1).max(1500),
       })
     )

@@ -1,17 +1,39 @@
 import { createHash } from "crypto";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 
+export type TtsAccent = "gb" | "au" | "us";
+
 export interface TtsTurn {
   speaker: string;
   role: "female" | "male" | "lecturer";
+  accent?: TtsAccent;
   text: string;
 }
 
-const VOICE_BY_ROLE: Record<TtsTurn["role"], string> = {
-  female: "en-GB-SoniaNeural",
-  male: "en-GB-RyanNeural",
-  lecturer: "en-GB-ThomasNeural",
+const VOICE_MAP: Record<TtsAccent, Record<TtsTurn["role"], string>> = {
+  gb: {
+    female: "en-GB-SoniaNeural",
+    male: "en-GB-RyanNeural",
+    lecturer: "en-GB-ThomasNeural",
+  },
+  au: {
+    female: "en-AU-NatashaNeural",
+    male: "en-AU-WilliamNeural",
+    lecturer: "en-AU-WilliamNeural",
+  },
+  us: {
+    female: "en-US-JennyNeural",
+    male: "en-US-GuyNeural",
+    lecturer: "en-US-ChristopherNeural",
+  },
 };
+
+export function resolveTtsVoice(
+  role: TtsTurn["role"],
+  accent: TtsAccent = "gb"
+): string {
+  return VOICE_MAP[accent]?.[role] ?? VOICE_MAP.gb.lecturer;
+}
 
 // AUDIO_24KHZ_48KBITRATE_MONO_MP3 is constant 48 kbps = 6,000 bytes/second
 export const MP3_BYTES_PER_SECOND = 6000;
@@ -22,7 +44,7 @@ interface CachedAudio {
   createdAt: number;
 }
 
-const MAX_CACHE_ENTRIES = 32;
+const MAX_CACHE_ENTRIES = 40;
 const globalForTts = globalThis as unknown as {
   ttsCache?: Map<string, CachedAudio>;
 };
@@ -48,7 +70,7 @@ export function estimateMp3DurationSeconds(byteLength: number): number {
 }
 
 async function synthesizeSingleTurn(turn: TtsTurn): Promise<Buffer> {
-  const voice = VOICE_BY_ROLE[turn.role] ?? VOICE_BY_ROLE.lecturer;
+  const voice = resolveTtsVoice(turn.role, turn.accent ?? "gb");
   const cleanText = sanitizeTextForTts(turn.text);
   if (!cleanText) return Buffer.alloc(0);
 
@@ -92,7 +114,6 @@ export async function synthesizeTurnsToMp3(turns: TtsTurn[]): Promise<{
     };
   }
 
-  // Synthesize turns in parallel with small concurrency (all turns at once — typically 5-10)
   const buffers = await Promise.all(turns.map((t) => synthesizeSingleTurn(t)));
   const turnDurations = buffers.map((b) => estimateMp3DurationSeconds(b.length));
   const audio = Buffer.concat(buffers);
@@ -101,7 +122,6 @@ export async function synthesizeTurnsToMp3(turns: TtsTurn[]): Promise<{
     throw new Error("TTS service returned empty audio");
   }
 
-  // Simple LRU eviction
   if (cache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = cache.keys().next().value;
     if (oldestKey) cache.delete(oldestKey);

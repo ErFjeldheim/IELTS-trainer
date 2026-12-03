@@ -1,5 +1,5 @@
 export interface Task1ChartData {
-  chartType: "bar" | "table";
+  chartType: "bar" | "table" | "line" | "pie";
   unit: string;
   categories: string[];
   series: Array<{
@@ -53,6 +53,7 @@ export interface ReadingPassage {
 export interface ListeningTurn {
   speaker: string;
   role: "female" | "male" | "lecturer";
+  accent?: "gb" | "au" | "us";
   text: string;
 }
 
@@ -143,6 +144,62 @@ export const WRITING_PROMPTS: WritingPrompt[] = [
         { name: "Oslo", values: [48, 24, 14, 14] },
         { name: "Amsterdam", values: [26, 21, 41, 12] },
         { name: "Manchester", values: [27, 54, 7, 12] },
+      ],
+    },
+  },
+  {
+    id: "t1-student-mobility-line",
+    taskType: "task1",
+    category: "Line Graph — Change Over Time",
+    title: "International University Enrollment by Region (2005–2025)",
+    prompt:
+      "The line graph illustrates the number of international university students (in thousands) enrolled in four host regions between 2005 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.",
+    minWords: 150,
+    recommendedMinutes: 20,
+    tips: [
+      "Use dynamic trend verbs ('climbed steadily', 'surged sharply', 'overtook', 'levelled off').",
+      "Mention key turning points (e.g., Europe overtaking North America after 2020) in your Overview.",
+      "Group trajectories instead of describing every single year mechanically.",
+    ],
+    chartData: {
+      chartType: "line",
+      unit: "thousands",
+      categories: ["2005", "2010", "2015", "2020", "2025"],
+      series: [
+        { name: "Europe", values: [420, 560, 720, 910, 1180] },
+        { name: "North America", values: [680, 790, 940, 1020, 1050] },
+        { name: "Asia-Pacific", values: [210, 340, 510, 690, 920] },
+        { name: "Latin America", values: [60, 85, 110, 130, 175] },
+      ],
+    },
+  },
+  {
+    id: "t1-energy-mix-pie",
+    taskType: "task1",
+    category: "Pie Charts — Proportion Shift",
+    title: "Household Heating Sources in a Nordic Town (2000 vs 2025)",
+    prompt:
+      "The two pie charts compare the percentage share of five primary household heating sources in a Nordic municipality in 2000 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.",
+    minWords: 150,
+    recommendedMinutes: 20,
+    tips: [
+      "Use proportion language ('accounted for nearly half', 'comprised a quarter', 'shrank to just 4%').",
+      "Contrast the collapse of heating oil with the dramatic rise of heat pumps and district heating.",
+      "Double-check that your Overview highlights the overall shift from fossil fuels to electric/district systems.",
+    ],
+    chartData: {
+      chartType: "pie",
+      unit: "%",
+      categories: [
+        "Heat Pumps",
+        "District Heating",
+        "Direct Electric",
+        "Wood / Biomass",
+        "Heating Oil",
+      ],
+      series: [
+        { name: "Year 2000 (%)", values: [8, 16, 32, 18, 26] },
+        { name: "Year 2025 (%)", values: [44, 29, 15, 10, 2] },
       ],
     },
   },
@@ -499,54 +556,300 @@ export const READING_PASSAGES: ReadingPassage[] = [
       },
     ],
   },
+  {
+    id: "rd-microplastics-oceans",
+    title: "Invisible Currents: Tracking Deep-Sea Microplastics",
+    topic: "Marine Science & Environmental Policy",
+    recommendedMinutes: 15,
+    paragraphs: [
+      {
+        label: "A",
+        text: "For over two decades, oceanographic surveys focused heavily on floating surface accumulations such as the Great Pacific Garbage Patch, creating the widespread impression that marine plastic pollution is primarily a surface-water phenomenon. Yet total tonnage estimates derived from surface trawls consistently accounted for less than two percent of the plastic believed to enter the oceans each year, leaving scientists searching for what became known as the 'missing plastic sink'.",
+      },
+      {
+        label: "B",
+        text: "Recent sediment-core expeditions conducted off the coasts of Italy, Norway, and Japan have largely resolved this discrepancy. Rather than remaining buoyant indefinitely, microscopic plastic fibers—shed mainly from synthetic textiles during domestic laundering—become colonized by algae and bacteria within weeks. This biological coating, known as a biofilm, increases particle density until the fragments sink down continental slopes and settle in deep-sea trenches thousands of meters below the surface.",
+      },
+      {
+        label: "C",
+        text: "Once on the seafloor, microplastics are not distributed uniformly. Dr. Matteo Conti and colleagues demonstrated in a 2024 flume-tank study that bottom-hugging thermohaline currents sweep lightweight fibers into biodiversity hotspots—ironically the exact same nutrient-rich seafloor canyons where deep-sea corals and filter-feeding sponges thrive. Although laboratory trials confirm that ingesting fibers reduces growth rates in juvenile shellfish, Conti cautions that extrapolating tank results directly to open-ocean ecosystems remains scientifically premature.",
+      },
+      {
+        label: "D",
+        text: "Given the prohibitive cost and ecological disruption of dredging deep-sea sediments, policy researchers overwhelmingly argue that upstream interception is the only realistic remedy. Installing fine-mesh microfibre filters in residential washing machines—already mandated in new machines sold in France from 2025—can capture up to 80 percent of synthetic lint before wastewater ever reaches rivers. Critics initially feared filter maintenance would deter consumers, yet pilot households in Lyon reported high compliance when indicator lights signaled cartridge cleaning.",
+      },
+      {
+        label: "E",
+        text: "Ultimately, reducing oceanic microplastics requires rethinking textile durability as much as wastewater hardware. Fast-fashion garments woven from loosely twisted polyester yarns shed several times more fibers per wash than tightly spun natural or recycled fabrics. Without binding manufacturing standards alongside filtration laws, technological fixes alone will merely slow, rather than reverse, accumulation on the ocean floor.",
+      },
+    ],
+    questions: [
+      {
+        id: "q1",
+        type: "tfng",
+        prompt:
+          "YES / NO / NOT GIVEN: Surface-water surveys successfully located the vast majority of plastic estimated to enter the oceans annually.",
+        options: ["YES", "NO", "NOT GIVEN"],
+        acceptedAnswers: ["NO"],
+        explanation:
+          "Paragraph A states surface trawls 'consistently accounted for less than two percent' of the plastic entering the oceans each year.",
+      },
+      {
+        id: "q2",
+        type: "tfng",
+        prompt:
+          "YES / NO / NOT GIVEN: Dr. Matteo Conti believes laboratory shellfish trials already prove exactly how open-ocean ecosystems will react to microplastics.",
+        options: ["YES", "NO", "NOT GIVEN"],
+        acceptedAnswers: ["NO"],
+        explanation:
+          "Paragraph C explicitly states that 'Conti cautions that extrapolating tank results directly to open-ocean ecosystems remains scientifically premature'.",
+      },
+      {
+        id: "q3",
+        type: "tfng",
+        prompt:
+          "YES / NO / NOT GIVEN: The writer believes filtration laws alone are insufficient without stricter textile manufacturing standards.",
+        options: ["YES", "NO", "NOT GIVEN"],
+        acceptedAnswers: ["YES"],
+        explanation:
+          "Paragraph E concludes that 'Without binding manufacturing standards alongside filtration laws, technological fixes alone will merely slow, rather than reverse, accumulation'.",
+      },
+      {
+        id: "q4",
+        type: "tfng",
+        prompt:
+          "YES / NO / NOT GIVEN: Norway has already enacted a national law requiring microfibre filters in all new washing machines.",
+        options: ["YES", "NO", "NOT GIVEN"],
+        acceptedAnswers: ["NOT GIVEN"],
+        explanation:
+          "Paragraph B mentions sediment cores off Norway and Paragraph D mentions France's 2025 mandate, but says nothing about a Norwegian washing-machine law.",
+      },
+      {
+        id: "q5",
+        type: "mcq",
+        prompt: "MATCHING HEADINGS: Which heading best summarizes Paragraph B?",
+        options: [
+          "The economic cost of removing debris from ocean trenches",
+          "How microscopic fibers become heavy enough to sink to the seafloor",
+          "Why synthetic clothing is more popular than natural wool",
+          "Comparing plastic density in Japan and Italy",
+        ],
+        acceptedAnswers: [
+          "How microscopic fibers become heavy enough to sink to the seafloor",
+        ],
+        explanation:
+          "Paragraph B explains how biofilms of algae and bacteria coat synthetic fibers, increasing density so they sink into deep-sea trenches.",
+      },
+      {
+        id: "q6",
+        type: "mcq",
+        prompt: "MATCHING HEADINGS: Which heading best summarizes Paragraph D?",
+        options: [
+          "Promising upstream capture technology and consumer adoption",
+          "Why deep-sea dredging succeeded in France",
+          "How thermohaline currents nourish deep-sea corals",
+          "The failure of household filter pilots in Lyon",
+        ],
+        acceptedAnswers: [
+          "Promising upstream capture technology and consumer adoption",
+        ],
+        explanation:
+          "Paragraph D rejects dredging and highlights residential washing-machine filters (capturing up to 80%) and high user compliance in Lyon.",
+      },
+      {
+        id: "q7",
+        type: "short",
+        prompt:
+          "ONE WORD ONLY: What biological layer of algae and bacteria coats plastic fibers and makes them sink? (Paragraph B)",
+        acceptedAnswers: ["biofilm", "a biofilm"],
+        explanation:
+          "Paragraph B states 'This biological coating, known as a biofilm, increases particle density'.",
+      },
+      {
+        id: "q8",
+        type: "short",
+        prompt:
+          "NO MORE THAN TWO WORDS AND/OR A NUMBER: Up to what percentage of synthetic lint can residential washing-machine filters capture? (Paragraph D)",
+        acceptedAnswers: ["80 percent", "80%", "80"],
+        explanation:
+          "Paragraph D states fine-mesh filters 'can capture up to 80 percent of synthetic lint'.",
+      },
+    ],
+  },
 ];
 
 export const LISTENING_EXERCISES: ListeningExercise[] = [
   {
+    id: "ls-sec1-campus-housing",
+    section: "Section 1 — Form Completion (AU + GB Accents)",
+    title: "Booking University Residence Accommodation",
+    context:
+      "You will hear an Australian university housing officer speaking with an incoming postgraduate student about booking a studio room. Pay close attention to exact spelling, codes, dates, and self-corrections.",
+    turns: [
+      {
+        speaker: "Claire (Housing Officer)",
+        role: "female",
+        accent: "au",
+        text: "Good morning, University Accommodation Services, Claire speaking. How can I help you today?",
+      },
+      {
+        speaker: "Henrik",
+        role: "male",
+        accent: "gb",
+        text: "Hi Claire. I'm starting my master's degree in September and I'd like to finalize my room booking at Northgate Hall.",
+      },
+      {
+        speaker: "Claire (Housing Officer)",
+        role: "female",
+        accent: "au",
+        text: "Certainly! Let me open your application form. Could you spell your surname for me, please?",
+      },
+      {
+        speaker: "Henrik",
+        role: "male",
+        accent: "gb",
+        text: "Yes, it's Lindquist. That's L-I-N-D-Q-U-I-S-T.",
+      },
+      {
+        speaker: "Claire (Housing Officer)",
+        role: "female",
+        accent: "au",
+        text: "Got it, L-I-N-D-Q-U-I-S-T. Now I see you were provisionally assigned to studio B47, is that right? Oh, hang on—B47 is undergoing window repairs in August, so I've moved you across the corridor to C48. It has the exact same desk and kitchen layout, just facing the courtyard.",
+      },
+      {
+        speaker: "Henrik",
+        role: "male",
+        accent: "gb",
+        text: "C48 facing the courtyard sounds even quieter, thanks! And can I check the monthly rent? The brochure said 620 pounds per month.",
+      },
+      {
+        speaker: "Claire (Housing Officer)",
+        role: "female",
+        accent: "au",
+        text: "Ah, 620 was last academic year's rate. From this autumn, studio rent is 645 pounds per month, which includes heating, high-speed internet, and bicycle storage. Electricity is included too, so there are no surprise bills.",
+      },
+      {
+        speaker: "Henrik",
+        role: "male",
+        accent: "gb",
+        text: "That's still reasonable. When is the earliest date I can collect my keys? I fly in on August 12th, though I'm staying with a friend for two nights first.",
+      },
+      {
+        speaker: "Claire (Housing Officer)",
+        role: "female",
+        accent: "au",
+        text: "Perfect—your lease starts on August 14th, and the reception desk opens at 9:30 a.m. Just bring your passport and a printed confirmation letter. Also, if you want a bedding pack, please tick the box online at least five days beforehand—it's 38 pounds.",
+      },
+    ],
+    questions: [
+      {
+        id: "s1q1",
+        type: "short",
+        prompt: "SURNAME (exact spelling): ________________",
+        acceptedAnswers: ["lindquist"],
+        explanation:
+          "Henrik spells his surname letter by letter: L-I-N-D-Q-U-I-S-T.",
+      },
+      {
+        id: "s1q2",
+        type: "short",
+        prompt: "Assigned Studio Code (e.g., A12): ________________",
+        acceptedAnswers: ["c48", "studio c48"],
+        explanation:
+          "B47 is a distractor (undergoing window repairs); Claire moves Henrik to C48.",
+      },
+      {
+        id: "s1q3",
+        type: "short",
+        prompt: "Current Monthly Rent (in £): ________________",
+        acceptedAnswers: ["645", "£645", "645 pounds"],
+        explanation:
+          "£620 was last year's rate; the updated autumn rate is £645 per month.",
+      },
+      {
+        id: "s1q4",
+        type: "short",
+        prompt: "Lease Start / Key Collection Date: ________________",
+        acceptedAnswers: [
+          "august 14",
+          "august 14th",
+          "14 august",
+          "14th august",
+        ],
+        explanation:
+          "August 12th is when he flies in (distractor); his lease starts on August 14th.",
+      },
+      {
+        id: "s1q5",
+        type: "short",
+        prompt: "ONE WORD ONLY: Besides his passport, Henrik must bring a printed ________________ letter.",
+        acceptedAnswers: ["confirmation"],
+        explanation:
+          "Claire says 'bring your passport and a printed confirmation letter'.",
+      },
+      {
+        id: "s1q6",
+        type: "short",
+        prompt: "Cost of optional bedding pack (in £): ________________",
+        acceptedAnswers: ["38", "£38", "38 pounds"],
+        explanation:
+          "Claire states the optional bedding pack is 38 pounds.",
+      },
+    ],
+  },
+  {
     id: "ls-sec3-research-project",
-    section: "Section 3 — Academic Discussion",
+    section: "Section 3 — Academic Discussion (GB + US Accents)",
     title: "Planning a Renewable Microgrid Field Study",
     context:
-      "You will hear two engineering students, Maya and Jonas, discussing their university group research project with their tutor.",
+      "You will hear two engineering students, Maya (British) and Jonas (North American), discussing their university group research project feedback.",
     turns: [
       {
         speaker: "Maya",
         role: "female",
+        accent: "gb",
         text: "Hi Jonas, thanks for meeting before the seminar. Have you looked at Dr. Patel's feedback on our microgrid proposal?",
       },
       {
         speaker: "Jonas",
         role: "male",
+        accent: "us",
         text: "Yes, I read it this morning. She liked our comparison between solar panels and small-scale wind turbines, but she said our survey sample of 30 households is too narrow. She wants us to expand it to at least 75 households before Friday.",
       },
       {
         speaker: "Maya",
         role: "female",
+        accent: "gb",
         text: "Seventy-five is manageable if we contact the community center in North Harbor as well. By the way, did she approve our request to borrow the thermal camera from the lab?",
       },
       {
         speaker: "Jonas",
         role: "male",
+        accent: "us",
         text: "Not the thermal camera—the architecture department booked it all month. Instead, we can sign out two portable power-quality loggers starting on Tuesday morning, as long as we return them by 4:30 p.m. on Thursday.",
       },
       {
         speaker: "Maya",
         role: "female",
+        accent: "gb",
         text: "Okay, good to know. What about the literature review? I was planning to include four journal articles from 2012, since they cover battery storage basics.",
       },
       {
         speaker: "Jonas",
         role: "male",
+        accent: "us",
         text: "Actually, Dr. Patel specifically warned against relying on older battery data because lithium-iron-phosphate costs dropped dramatically after 2020. She suggested replacing at least two of them with studies published within the last four years.",
       },
       {
         speaker: "Maya",
         role: "female",
+        accent: "gb",
         text: "Fair point. And for the final presentation on December 18th, we only get 12 minutes plus three minutes for questions, right?",
       },
       {
         speaker: "Jonas",
         role: "male",
+        accent: "us",
         text: "Wait—she updated the schedule! Because two groups dropped out, each team now has 15 minutes to present, followed by five minutes of Q and A. Let's put the cost-breakdown chart near the end so it stays fresh in the examiners' minds.",
       },
     ],
@@ -629,34 +932,39 @@ export const LISTENING_EXERCISES: ListeningExercise[] = [
   },
   {
     id: "ls-sec4-arctic-shipping",
-    section: "Section 4 — University Lecture",
+    section: "Section 4 — University Lecture (AU Accent)",
     title: "Maritime Trade and Polar Navigation Challenges",
     context:
-      "You will hear part of a university geography lecture about seasonal shipping routes in the Arctic Ocean.",
+      "You will hear part of a university geography lecture (Australian accent) about seasonal shipping routes in the Arctic Ocean.",
     turns: [
       {
         speaker: "Lecturer",
         role: "lecturer",
+        accent: "au",
         text: "Good afternoon, everyone. Today we are examining how melting sea ice is reshaping commercial shipping across the Arctic, particularly along the Northern Sea Route.",
       },
       {
         speaker: "Lecturer",
         role: "lecturer",
+        accent: "au",
         text: "In theory, sailing between Rotterdam and Yokohama via the Arctic cuts travel distance by roughly 40 percent compared with the traditional Suez Canal route. That shorter voyage can save a container vessel between ten and twelve days at sea, significantly reducing fuel consumption.",
       },
       {
         speaker: "Lecturer",
         role: "lecturer",
+        accent: "au",
         text: "However, maritime economists emphasize that distance alone does not guarantee profitability. First, sea-ice conditions remain highly unpredictable even in August and September, meaning vessels require reinforced hulls rated as ice-class, which are far more expensive to construct and insure.",
       },
       {
         speaker: "Lecturer",
         role: "lecturer",
+        accent: "au",
         text: "Second, container shipping relies on strict just-in-time delivery schedules with frequent intermediate ports. Unlike the southern route—which connects major markets in India, Southeast Asia, and the Mediterranean—the Arctic coastline offers almost no large commercial hubs along the way. Consequently, bulk carriers transporting liquefied natural gas and minerals account for over 80 percent of Arctic cargo, rather than standard consumer container ships.",
       },
       {
         speaker: "Lecturer",
         role: "lecturer",
+        accent: "au",
         text: "Finally, environmental scientists warn about black carbon, a dark soot emitted by heavy marine fuel oil. When black carbon settles on bright snow and ice, it lowers surface reflectivity and accelerates melting. In response, the International Maritime Organization introduced a ban on heavy fuel oil in Arctic waters, though full enforcement phases in gradually through 2029.",
       },
     ],

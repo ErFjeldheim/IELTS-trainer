@@ -20,6 +20,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import { HighlightablePassage } from "@/components/HighlightablePassage";
 import { formatTask1DataSummary, Task1Visual } from "@/components/Task1Visual";
 import {
   LISTENING_EXERCISES,
@@ -32,6 +33,7 @@ import {
   type WritingPrompt,
 } from "@/lib/ielts-content";
 import {
+  calculateOverallBand,
   calculateWritingCombinedBand,
   countWords,
   evaluateExamOutcome,
@@ -50,7 +52,7 @@ type ExamStage =
 
 type TimingPreset = "official" | "express";
 type ListeningSubPhase = "preview" | "playing" | "review";
-type SpeakingSubPhase = "prep" | "recording";
+type SpeakingSubPhase = "p1_record" | "p2_prep" | "p2_record" | "p3_record";
 
 interface TimingConfig {
   label: string;
@@ -60,32 +62,40 @@ interface TimingConfig {
   readingSec: number;
   writing1Sec: number;
   writing2Sec: number;
+  speakingPart1Sec: number;
   speakingPrepSec: number;
   speakingSpeakSec: number;
+  speakingPart3Sec: number;
 }
 
 const TIMING_PRESETS: Record<TimingPreset, TimingConfig> = {
   official: {
     label: "Official IELTS Timing",
-    description: "Real exam clock (~85 min): 15m Reading · 20m Task 1 · 40m Task 2 · 1m/2m Speaking",
+    description:
+      "Real exam clock (~88 min): 15m Reading · 20m Task 1 · 40m Task 2 · Full Speaking Parts 1→2→3",
     listeningPreviewSec: 15,
     listeningReviewSec: 20,
     readingSec: 15 * 60,
     writing1Sec: 20 * 60,
     writing2Sec: 40 * 60,
+    speakingPart1Sec: 60,
     speakingPrepSec: 60,
     speakingSpeakSec: 120,
+    speakingPart3Sec: 90,
   },
   express: {
     label: "Express High-Pressure Drill",
-    description: "Tight full-cycle mock (~28 min): 5m Reading · 7m Task 1 · 12m Task 2 · 30s/60s Speaking",
+    description:
+      "Tight full-cycle mock (~30 min): 5m Reading · 7m Task 1 · 12m Task 2 · Full Speaking Parts 1→2→3",
     listeningPreviewSec: 10,
     listeningReviewSec: 15,
     readingSec: 5 * 60,
     writing1Sec: 7 * 60,
     writing2Sec: 12 * 60,
+    speakingPart1Sec: 30,
     speakingPrepSec: 30,
     speakingSpeakSec: 60,
+    speakingPart3Sec: 45,
   },
 };
 
@@ -134,9 +144,16 @@ export default function ExamSimulatorPage() {
   const [writing2Prompt, setWriting2Prompt] = useState<WritingPrompt>(
     WRITING_PROMPTS.find((p) => p.taskType === "task2") ?? WRITING_PROMPTS[3]
   );
+  const [speakingPart1Prompt, setSpeakingPart1Prompt] = useState<SpeakingPrompt>(
+    SPEAKING_PROMPTS.find((p) => p.part === "part1") ?? SPEAKING_PROMPTS[0]
+  );
   const [speakingPrompt, setSpeakingPrompt] = useState<SpeakingPrompt>(
     SPEAKING_PROMPTS.find((p) => p.part === "part2") ?? SPEAKING_PROMPTS[1]
   );
+  const [speakingPart3Prompt, setSpeakingPart3Prompt] = useState<SpeakingPrompt>(
+    SPEAKING_PROMPTS.find((p) => p.part === "part3") ?? SPEAKING_PROMPTS[3]
+  );
+  const [speakingPartBands, setSpeakingPartBands] = useState<number[]>([]);
 
   // Stage inputs
   const [listeningAnswers, setListeningAnswers] = useState<Record<string, string>>({});
@@ -155,7 +172,8 @@ export default function ExamSimulatorPage() {
   const [listeningNeedsTap, setListeningNeedsTap] = useState(false);
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
-  const [speakingPhase, setSpeakingPhase] = useState<SpeakingSubPhase>("prep");
+  const [speakingPhase, setSpeakingPhase] =
+    useState<SpeakingSubPhase>("p1_record");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
 
   // Results accumulated across sections
@@ -177,6 +195,8 @@ export default function ExamSimulatorPage() {
   const speakingManualRef = useRef(speakingManualTranscript);
   const recordingSecondsRef = useRef(recordingSeconds);
 
+  const speakingPartBandsRef = useRef<number[]>(speakingPartBands);
+
   useEffect(() => {
     listeningAnswersRef.current = listeningAnswers;
     readingAnswersRef.current = readingAnswers;
@@ -184,6 +204,7 @@ export default function ExamSimulatorPage() {
     writing2EssayRef.current = writing2Essay;
     speakingManualRef.current = speakingManualTranscript;
     recordingSecondsRef.current = recordingSeconds;
+    speakingPartBandsRef.current = speakingPartBands;
   }, [
     listeningAnswers,
     readingAnswers,
@@ -191,6 +212,7 @@ export default function ExamSimulatorPage() {
     writing2Essay,
     speakingManualTranscript,
     recordingSeconds,
+    speakingPartBands,
   ]);
 
   const timing = TIMING_PRESETS[preset];
@@ -215,16 +237,39 @@ export default function ExamSimulatorPage() {
     }
   }
 
-  const startSpeakingRecording = useCallback(async () => {
-    setSpeakingPhase("recording");
-    setSecondsLeft(timing.speakingSpeakSec);
+  const playExaminerPrompt = useCallback(async (text: string) => {
+    try {
+      if (examinerAudioRef.current) examinerAudioRef.current.pause();
+      const res = await fetch("/api/listening/audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          turns: [
+            {
+              speaker: "Examiner",
+              role: "lecturer",
+              accent: "gb",
+              text: text.replace(/•/g, ""),
+            },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        examinerAudioRef.current = audio;
+        audio.onended = () => URL.revokeObjectURL(url);
+        await audio.play().catch(() => {});
+      }
+    } catch {
+      // Continue timer even if examiner audio fails
+    }
+  }, []);
+
+  const startMicRecorder = useCallback(async () => {
     setRecordingSeconds(0);
     audioChunksRef.current = [];
-
-    if (examinerAudioRef.current) {
-      examinerAudioRef.current.pause();
-    }
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       setMicStatus("granted");
@@ -249,7 +294,136 @@ export default function ExamSimulatorPage() {
     } catch {
       setMicStatus("denied");
     }
-  }, [timing.speakingSpeakSec]);
+  }, []);
+
+  const stopRecorderAndCollectBlob = useCallback(async (): Promise<Blob | null> => {
+    const rec = mediaRecorderRef.current;
+    if (!rec) return null;
+    if (rec.state === "recording") {
+      await new Promise<void>((resolve) => {
+        const prevOnStop = rec.onstop;
+        rec.onstop = (ev) => {
+          if (typeof prevOnStop === "function") prevOnStop.call(rec, ev);
+          resolve();
+        };
+        rec.stop();
+      });
+    }
+    if (audioChunksRef.current.length === 0) return null;
+    return new Blob(audioChunksRef.current, {
+      type: rec.mimeType || "audio/webm",
+    });
+  }, []);
+
+  const gradeSpeakingSegment = useCallback(
+    async (prompt: SpeakingPrompt): Promise<{ band: number; summary: string }> => {
+      const blob = await stopRecorderAndCollectBlob();
+      const manualText = speakingManualRef.current.trim();
+      setSpeakingManualTranscript("");
+
+      if (!blob && manualText.length < 15) {
+        return {
+          band: 0,
+          summary: "No spoken recording captured before timer expired.",
+        };
+      }
+
+      const formData = new FormData();
+      formData.append("part", prompt.part);
+      formData.append("title", `[Exam ${prompt.part.toUpperCase()}] ${prompt.title}`);
+      formData.append("prompt", prompt.questions.join("\n"));
+      formData.append("durationSeconds", String(recordingSecondsRef.current));
+      if (blob && blob.size > 0) {
+        const ext = blob.type.includes("mp4") ? "m4a" : "webm";
+        formData.append(
+          "audio",
+          new File([blob], `exam-${prompt.part}.${ext}`, { type: blob.type })
+        );
+      } else {
+        formData.append("transcript", manualText);
+      }
+
+      try {
+        const res = await fetch("/api/speaking/evaluate", {
+          method: "POST",
+          body: formData,
+        });
+        const json = await res.json();
+        if (res.ok && json.evaluation) {
+          return {
+            band: json.evaluation.overallBand,
+            summary: json.evaluation.examinerSummary,
+          };
+        }
+        return { band: 0, summary: json.error || "Could not evaluate segment." };
+      } catch {
+        return { band: 0, summary: "Network error evaluating speaking." };
+      }
+    },
+    [stopRecorderAndCollectBlob]
+  );
+
+  const beginSpeakingPart1 = useCallback(
+    async (p1: SpeakingPrompt, cfg: TimingConfig) => {
+      setStage("speaking");
+      setSpeakingPartBands([]);
+      setSpeakingPhase("p1_record");
+      setSecondsLeft(cfg.speakingPart1Sec);
+      await startMicRecorder();
+      void playExaminerPrompt(
+        `Speaking Part 1. ${p1.questions.slice(0, 3).join(" ")}`
+      );
+    },
+    [startMicRecorder, playExaminerPrompt]
+  );
+
+  const startSpeakingPart2Prep = useCallback(async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setStageBusy(true);
+    setTransitionNotice("Grading Speaking Part 1 and starting Part 2 Cue Card prep...");
+    try {
+      const p1Res = await gradeSpeakingSegment(speakingPart1Prompt);
+      setSpeakingPartBands([p1Res.band]);
+    } finally {
+      setStageBusy(false);
+      setTransitionNotice(null);
+      submittingRef.current = false;
+      setSpeakingPhase("p2_prep");
+      setSecondsLeft(timing.speakingPrepSec);
+      void playExaminerPrompt(
+        `Now Speaking Part 2. You have ${timing.speakingPrepSec} seconds to prepare. ${speakingPrompt.questions.join(". ")}`
+      );
+    }
+  }, [gradeSpeakingSegment, speakingPart1Prompt, speakingPrompt, timing.speakingPrepSec, playExaminerPrompt]);
+
+  const startSpeakingPart2Record = useCallback(async () => {
+    if (examinerAudioRef.current) examinerAudioRef.current.pause();
+    setSpeakingPhase("p2_record");
+    setSecondsLeft(timing.speakingSpeakSec);
+    await startMicRecorder();
+  }, [timing.speakingSpeakSec, startMicRecorder]);
+
+  const startSpeakingPart3Record = useCallback(async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setStageBusy(true);
+    setTransitionNotice("Grading Speaking Part 2 and starting Part 3 Discussion...");
+    try {
+      const p2Res = await gradeSpeakingSegment(speakingPrompt);
+      setSpeakingPartBands((prev) => [...prev, p2Res.band]);
+    } finally {
+      setStageBusy(false);
+      setTransitionNotice(null);
+      submittingRef.current = false;
+      setSpeakingPhase("p3_record");
+      setSecondsLeft(timing.speakingPart3Sec);
+      await startMicRecorder();
+      void playExaminerPrompt(
+        `Now Speaking Part 3. ${speakingPart3Prompt.questions.slice(0, 2).join(" ")}`
+      );
+    }
+  }, [gradeSpeakingSegment, speakingPrompt, speakingPart3Prompt, timing.speakingPart3Sec, startMicRecorder, playExaminerPrompt]);
 
   const beginListeningStage = useCallback(
     async (exercise: ListeningExercise, cfg: TimingConfig) => {
@@ -310,53 +484,72 @@ export default function ExamSimulatorPage() {
       READING_PASSAGES[Math.floor(Math.random() * READING_PASSAGES.length)];
     const t1Pool = WRITING_PROMPTS.filter((p) => p.taskType === "task1");
     const t2Pool = WRITING_PROMPTS.filter((p) => p.taskType === "task2");
+    const sp1Pool = SPEAKING_PROMPTS.filter((p) => p.part === "part1");
     const sp2Pool = SPEAKING_PROMPTS.filter((p) => p.part === "part2");
+    const sp3Pool = SPEAKING_PROMPTS.filter((p) => p.part === "part3");
     let chosenW1 = t1Pool[Math.floor(Math.random() * t1Pool.length)];
     let chosenW2 = t2Pool[Math.floor(Math.random() * t2Pool.length)];
-    let chosenSp = sp2Pool[Math.floor(Math.random() * sp2Pool.length)];
+    let chosenSp1 = sp1Pool[Math.floor(Math.random() * sp1Pool.length)];
+    let chosenSp2 = sp2Pool[Math.floor(Math.random() * sp2Pool.length)];
+    let chosenSp3 = sp3Pool[Math.floor(Math.random() * sp3Pool.length)];
 
     try {
       if (useAiFresh) {
-        const [lsRes, rdRes, w1Res, w2Res, spRes] = await Promise.all([
-          fetch("/api/listening/generate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sectionType: "section4" }),
-          }),
-          fetch("/api/reading/generate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({}),
-          }),
-          fetch("/api/writing/generate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ taskType: "task1" }),
-          }),
-          fetch("/api/writing/generate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ taskType: "task2" }),
-          }),
-          fetch("/api/speaking/generate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ part: "part2" }),
-          }),
-        ]);
+        const [lsRes, rdRes, w1Res, w2Res, sp1Res, sp2Res, sp3Res] =
+          await Promise.all([
+            fetch("/api/listening/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sectionType: "section4" }),
+            }),
+            fetch("/api/reading/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({}),
+            }),
+            fetch("/api/writing/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ taskType: "task1" }),
+            }),
+            fetch("/api/writing/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ taskType: "task2" }),
+            }),
+            fetch("/api/speaking/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ part: "part1" }),
+            }),
+            fetch("/api/speaking/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ part: "part2" }),
+            }),
+            fetch("/api/speaking/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ part: "part3" }),
+            }),
+          ]);
 
         if (lsRes.ok) chosenListening = (await lsRes.json()).exercise;
         if (rdRes.ok) chosenReading = (await rdRes.json()).passage;
         if (w1Res.ok) chosenW1 = (await w1Res.json()).prompt;
         if (w2Res.ok) chosenW2 = (await w2Res.json()).prompt;
-        if (spRes.ok) chosenSp = (await spRes.json()).prompt;
+        if (sp1Res.ok) chosenSp1 = (await sp1Res.json()).prompt;
+        if (sp2Res.ok) chosenSp2 = (await sp2Res.json()).prompt;
+        if (sp3Res.ok) chosenSp3 = (await sp3Res.json()).prompt;
       }
 
       setListeningEx(chosenListening);
       setReadingPassage(chosenReading);
       setWriting1Prompt(chosenW1);
       setWriting2Prompt(chosenW2);
-      setSpeakingPrompt(chosenSp);
+      setSpeakingPart1Prompt(chosenSp1);
+      setSpeakingPrompt(chosenSp2);
+      setSpeakingPart3Prompt(chosenSp3);
 
       await beginListeningStage(chosenListening, timing);
     } catch (err) {
@@ -557,48 +750,12 @@ export default function ExamSimulatorPage() {
     }
   }, [writing1Prompt, timing.writing1Sec, timing.writing2Sec]);
 
-  const beginSpeakingPrep = useCallback(
-    async (prompt: SpeakingPrompt, cfg: TimingConfig) => {
-      setStage("speaking");
-      setSpeakingPhase("prep");
-      setSecondsLeft(cfg.speakingPrepSec);
-
-      // Automatically play examiner British voice reading the cue card
-      try {
-        const res = await fetch("/api/listening/audio", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            turns: [
-              {
-                speaker: "Examiner",
-                role: "lecturer",
-                text: `Now let's begin the Speaking test. You have ${cfg.speakingPrepSec} seconds to prepare. ${prompt.questions.join(". ").replace(/•/g, "")}`,
-              },
-            ],
-          }),
-        });
-        if (res.ok) {
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          examinerAudioRef.current = audio;
-          audio.onended = () => URL.revokeObjectURL(url);
-          await audio.play().catch(() => {});
-        }
-      } catch {
-        // Continue prep countdown even if examiner TTS fails
-      }
-    },
-    []
-  );
-
   const submitWriting2AndAdvance = useCallback(async () => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setStageBusy(true);
     setTransitionNotice(
-      "Time up — evaluating Writing Task 2 and launching Speaking..."
+      "Time up — evaluating Writing Task 2 and launching Speaking Parts 1→2→3..."
     );
 
     const text = writing2EssayRef.current.trim();
@@ -654,94 +811,29 @@ export default function ExamSimulatorPage() {
       setStageBusy(false);
       setTransitionNotice(null);
       submittingRef.current = false;
-      await beginSpeakingPrep(speakingPrompt, timing);
+      await beginSpeakingPart1(speakingPart1Prompt, timing);
     }
-  }, [writing2Prompt, timing, speakingPrompt, beginSpeakingPrep]);
+  }, [writing2Prompt, timing, speakingPart1Prompt, beginSpeakingPart1]);
 
   const submitSpeakingAndFinish = useCallback(async () => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setStageBusy(true);
     setTransitionNotice(
-      "Time up — transcribing Speaking and generating Official Test Report..."
+      "Time up — grading Speaking Part 3 and generating Official Test Report..."
     );
 
-    const stopRecorderAndGetBlob = async (): Promise<Blob | null> => {
-      const rec = mediaRecorderRef.current;
-      if (!rec) return null;
-      if (rec.state === "recording") {
-        await new Promise<void>((resolve) => {
-          const prevOnStop = rec.onstop;
-          rec.onstop = (ev) => {
-            if (typeof prevOnStop === "function") prevOnStop.call(rec, ev);
-            resolve();
-          };
-          rec.stop();
-        });
-      }
-      if (audioChunksRef.current.length === 0) return null;
-      return new Blob(audioChunksRef.current, {
-        type: rec.mimeType || "audio/webm",
-      });
-    };
-
     try {
-      const blob = await stopRecorderAndGetBlob();
-      const manualText = speakingManualRef.current.trim();
+      const p3Res = await gradeSpeakingSegment(speakingPart3Prompt);
+      const allBands = [...speakingPartBandsRef.current, p3Res.band];
+      const combinedSpeaking = calculateOverallBand(allBands) ?? 0;
 
-      if (!blob && manualText.length < 15) {
-        setResults((prev) => ({
-          ...prev,
-          speaking: {
-            band: 0,
-            summary:
-              "No spoken recording or transcript captured before timer expired.",
-          },
-        }));
-      } else {
-        const formData = new FormData();
-        formData.append("part", speakingPrompt.part);
-        formData.append("title", `[Exam] ${speakingPrompt.title}`);
-        formData.append("prompt", speakingPrompt.questions.join("\n"));
-        formData.append("durationSeconds", String(recordingSecondsRef.current));
-        if (blob && blob.size > 0) {
-          const ext = blob.type.includes("mp4") ? "m4a" : "webm";
-          formData.append(
-            "audio",
-            new File([blob], `exam-speaking.${ext}`, { type: blob.type })
-          );
-        } else {
-          formData.append("transcript", manualText);
-        }
-
-        const res = await fetch("/api/speaking/evaluate", {
-          method: "POST",
-          body: formData,
-        });
-        const json = await res.json();
-        if (res.ok && json.evaluation) {
-          setResults((prev) => ({
-            ...prev,
-            speaking: {
-              band: json.evaluation.overallBand,
-              summary: json.evaluation.examinerSummary,
-              detail: `${json.evaluation.wordCount} words${json.evaluation.wpm ? ` · ${json.evaluation.wpm} WPM` : ""}`,
-            },
-          }));
-        } else {
-          setResults((prev) => ({
-            ...prev,
-            speaking: {
-              band: 0,
-              summary: json.error || "Could not grade Speaking response.",
-            },
-          }));
-        }
-      }
-    } catch {
       setResults((prev) => ({
         ...prev,
-        speaking: { band: 0, summary: "Network error grading Speaking." },
+        speaking: {
+          band: combinedSpeaking,
+          summary: `Parts 1–3 complete (Part 1: ${(allBands[0] ?? 0).toFixed(1)} · Part 2: ${(allBands[1] ?? 0).toFixed(1)} · Part 3: ${(allBands[2] ?? 0).toFixed(1)}). ${p3Res.summary}`,
+        },
       }));
     } finally {
       setStage("results");
@@ -749,7 +841,7 @@ export default function ExamSimulatorPage() {
       setTransitionNotice(null);
       submittingRef.current = false;
     }
-  }, [speakingPrompt]);
+  }, [gradeSpeakingSegment, speakingPart3Prompt]);
 
   // Master proctored countdown timer — automatically pushes user forward!
   useEffect(() => {
@@ -776,9 +868,13 @@ export default function ExamSimulatorPage() {
           void submitWriting1AndAdvance();
         } else if (stage === "writing2") {
           void submitWriting2AndAdvance();
-        } else if (stage === "speaking" && speakingPhase === "prep") {
-          void startSpeakingRecording();
-        } else if (stage === "speaking" && speakingPhase === "recording") {
+        } else if (stage === "speaking" && speakingPhase === "p1_record") {
+          void startSpeakingPart2Prep();
+        } else if (stage === "speaking" && speakingPhase === "p2_prep") {
+          void startSpeakingPart2Record();
+        } else if (stage === "speaking" && speakingPhase === "p2_record") {
+          void startSpeakingPart3Record();
+        } else if (stage === "speaking" && speakingPhase === "p3_record") {
           void submitSpeakingAndFinish();
         }
       }, 0);
@@ -787,7 +883,12 @@ export default function ExamSimulatorPage() {
 
     const id = setInterval(() => {
       setSecondsLeft((prev) => Math.max(0, prev - 1));
-      if (stage === "speaking" && speakingPhase === "recording") {
+      if (
+        stage === "speaking" &&
+        (speakingPhase === "p1_record" ||
+          speakingPhase === "p2_record" ||
+          speakingPhase === "p3_record")
+      ) {
         setRecordingSeconds((prev) => prev + 1);
       }
     }, 1000);
@@ -804,7 +905,9 @@ export default function ExamSimulatorPage() {
     submitReadingAndAdvance,
     submitWriting1AndAdvance,
     submitWriting2AndAdvance,
-    startSpeakingRecording,
+    startSpeakingPart2Prep,
+    startSpeakingPart2Record,
+    startSpeakingPart3Record,
     submitSpeakingAndFinish,
   ]);
 
@@ -841,6 +944,20 @@ export default function ExamSimulatorPage() {
   ];
 
   const activeIndex = stagesMeta.findIndex((s) => s.id === stage);
+
+  const activeSpeakingPrompt =
+    speakingPhase === "p1_record"
+      ? speakingPart1Prompt
+      : speakingPhase === "p3_record"
+        ? speakingPart3Prompt
+        : speakingPrompt;
+
+  const activeSpeakingPartLabel =
+    speakingPhase === "p1_record"
+      ? "Speaking Part 1 of 3 · Interview"
+      : speakingPhase === "p3_record"
+        ? "Speaking Part 3 of 3 · Abstract Discussion"
+        : "Speaking Part 2 of 3 · Cue Card";
 
   return (
     <div className="space-y-6">
@@ -1059,8 +1176,12 @@ export default function ExamSimulatorPage() {
                   else if (stage === "writing1") void submitWriting1AndAdvance();
                   else if (stage === "writing2") void submitWriting2AndAdvance();
                   else if (stage === "speaking") {
-                    if (speakingPhase === "prep") {
-                      void startSpeakingRecording();
+                    if (speakingPhase === "p1_record") {
+                      void startSpeakingPart2Prep();
+                    } else if (speakingPhase === "p2_prep") {
+                      void startSpeakingPart2Record();
+                    } else if (speakingPhase === "p2_record") {
+                      void startSpeakingPart3Record();
                     } else {
                       void submitSpeakingAndFinish();
                     }
@@ -1073,11 +1194,15 @@ export default function ExamSimulatorPage() {
                 ) : (
                   <ArrowRight className="h-3.5 w-3.5" />
                 )}
-                {stage === "speaking" && speakingPhase === "prep"
-                  ? "Start Speaking Now"
-                  : stage === "speaking"
-                    ? "Finish Exam"
-                    : "Submit Early →"}
+                {stage === "speaking" && speakingPhase === "p1_record"
+                  ? "Next: Part 2 Cue Card →"
+                  : stage === "speaking" && speakingPhase === "p2_prep"
+                    ? "Start Speaking Now"
+                    : stage === "speaking" && speakingPhase === "p2_record"
+                      ? "Next: Part 3 Discussion →"
+                      : stage === "speaking"
+                        ? "Finish Exam"
+                        : "Submit Early →"}
               </button>
             </div>
           </div>
@@ -1152,6 +1277,9 @@ export default function ExamSimulatorPage() {
                 {q.type === "short" ? (
                   <input
                     type="text"
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
                     value={listeningAnswers[q.id] ?? ""}
                     onChange={(e) =>
                       setListeningAnswers((prev) => ({
@@ -1202,18 +1330,10 @@ export default function ExamSimulatorPage() {
             <h2 className="text-xl font-bold text-slate-900">
               {readingPassage.title}
             </h2>
-            <div className="space-y-4">
-              {readingPassage.paragraphs.map((p) => (
-                <div key={p.label} className="flex gap-3">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-bold text-slate-700">
-                    {p.label}
-                  </span>
-                  <p className="text-sm leading-relaxed text-slate-800">
-                    {p.text}
-                  </p>
-                </div>
-              ))}
-            </div>
+            <HighlightablePassage
+              passageId={`exam-${readingPassage.id}`}
+              paragraphs={readingPassage.paragraphs}
+            />
           </article>
 
           <div className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-5 lg:max-h-[72vh] lg:overflow-y-auto">
@@ -1231,6 +1351,9 @@ export default function ExamSimulatorPage() {
                 {q.type === "short" ? (
                   <input
                     type="text"
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
                     value={readingAnswers[q.id] ?? ""}
                     onChange={(e) =>
                       setReadingAnswers((prev) => ({
@@ -1292,7 +1415,7 @@ export default function ExamSimulatorPage() {
           <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5">
             <div className="mb-3 flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-600">
-                Exam Editor (auto-submits at 00:00)
+                Exam Editor · Spellcheck OFF · Auto-submits at 00:00
               </span>
               <span
                 className={`rounded-full px-2.5 py-0.5 font-bold ${
@@ -1306,6 +1429,9 @@ export default function ExamSimulatorPage() {
             </div>
             <textarea
               value={writing1Essay}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               onChange={(e) => setWriting1Essay(e.target.value)}
               rows={16}
               disabled={stageBusy}
@@ -1335,7 +1461,7 @@ export default function ExamSimulatorPage() {
           <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5">
             <div className="mb-3 flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-600">
-                Exam Editor (auto-submits at 00:00)
+                Exam Editor · Spellcheck OFF · Auto-submits at 00:00
               </span>
               <span
                 className={`rounded-full px-2.5 py-0.5 font-bold ${
@@ -1349,6 +1475,9 @@ export default function ExamSimulatorPage() {
             </div>
             <textarea
               value={writing2Essay}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               onChange={(e) => setWriting2Essay(e.target.value)}
               rows={16}
               disabled={stageBusy}
@@ -1359,29 +1488,31 @@ export default function ExamSimulatorPage() {
         </div>
       )}
 
-      {/* STAGE 5: SPEAKING */}
+      {/* STAGE 5: SPEAKING (FULL PART 1 -> PART 2 -> PART 3) */}
       {stage === "speaking" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
-                Speaking Part 2 Cue Card
+                {activeSpeakingPartLabel}
               </span>
               <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">
-                {speakingPhase === "prep"
+                {speakingPhase === "p2_prep"
                   ? `Prep Time (${secondsLeft}s)`
                   : `LIVE RECORDING (${secondsLeft}s left)`}
               </span>
             </div>
             <h2 className="text-lg font-bold text-slate-900">
-              {speakingPrompt.title}
+              {activeSpeakingPrompt.title}
             </h2>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
-              {speakingPrompt.questions.map((q, i) => (
+              {activeSpeakingPrompt.questions.map((q, i) => (
                 <p
                   key={i}
                   className={
-                    i === 0
+                    i === 0 &&
+                    speakingPhase !== "p1_record" &&
+                    speakingPhase !== "p3_record"
                       ? "text-sm font-bold text-slate-900"
                       : "text-sm text-slate-700"
                   }
@@ -1390,26 +1521,28 @@ export default function ExamSimulatorPage() {
                 </p>
               ))}
             </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">
-                Cue Card Prep Notes
-              </label>
-              <textarea
-                value={speakingNotes}
-                onChange={(e) => setSpeakingNotes(e.target.value)}
-                rows={4}
-                placeholder="Write brief bullet-point keywords during preparation..."
-                className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-xs"
-              />
-            </div>
+            {speakingPhase === "p2_prep" && (
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Part 2 Cue Card Prep Notes
+                </label>
+                <textarea
+                  value={speakingNotes}
+                  onChange={(e) => setSpeakingNotes(e.target.value)}
+                  rows={4}
+                  placeholder="Write brief bullet-point keywords during preparation..."
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-xs"
+                />
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col justify-between space-y-4">
-            {speakingPhase === "prep" ? (
+            {speakingPhase === "p2_prep" ? (
               <div className="my-auto text-center space-y-3 py-8">
                 <Clock className="mx-auto h-10 w-10 text-amber-500" />
                 <h3 className="text-lg font-bold text-slate-900">
-                  Preparation Time Active
+                  Part 2 Preparation Active
                 </h3>
                 <p className="text-xs text-slate-600 max-w-sm mx-auto">
                   Microphone recording will begin <strong>automatically</strong>{" "}
@@ -1425,21 +1558,31 @@ export default function ExamSimulatorPage() {
                   <Mic className="h-8 w-8" />
                 </div>
                 <h3 className="text-lg font-bold text-rose-700">
-                  Recording Your Answer...
+                  Recording {activeSpeakingPartLabel.split("·")[0]}...
                 </h3>
                 <p className="text-xs text-slate-600">
-                  Speak clearly and continuously. Recording stops and submits automatically at 00:00.
+                  Speak clearly and continuously. Advances automatically at 00:00.
                 </p>
                 <div className="font-mono text-3xl font-extrabold text-slate-900">
                   {formatClock(recordingSeconds)} elapsed
                 </div>
                 <button
-                  onClick={() => void submitSpeakingAndFinish()}
+                  onClick={() => {
+                    if (speakingPhase === "p1_record")
+                      void startSpeakingPart2Prep();
+                    else if (speakingPhase === "p2_record")
+                      void startSpeakingPart3Record();
+                    else void submitSpeakingAndFinish();
+                  }}
                   disabled={stageBusy}
                   className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
-                  Stop &amp; Submit Exam Now
+                  {speakingPhase === "p1_record"
+                    ? "Finish Part 1 → Start Part 2"
+                    : speakingPhase === "p2_record"
+                      ? "Finish Part 2 → Start Part 3"
+                      : "Finish Part 3 & Generate Report"}
                 </button>
 
                 {micStatus === "denied" && (

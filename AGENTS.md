@@ -48,7 +48,8 @@ src/
 │   ├── TrainingModeContext.tsx        # Global Practice vs Exam mode context persisted in localStorage
 │   ├── BandBadge.tsx                  # Band badge & 5.5 floor / 6.5 target status pills
 │   ├── RoadmapStepBanner.tsx          # Guided banner & next-step handoff inside modules
-│   └── Task1Visual.tsx                # Bar chart & table renderer for Writing Task 1
+│   ├── HighlightablePassage.tsx       # Click-to-highlight Academic Reading passage component
+│   └── Task1Visual.tsx                # Bar, Line, Pie chart & Table renderer for Writing Task 1
 ├── db/
 │   ├── schema.ts                      # Drizzle ORM tables: users, practice_sessions, vocab_items, roadmap_progress
 │   └── index.ts                       # Singleton pg Pool + idempotent ensureDatabaseReady()
