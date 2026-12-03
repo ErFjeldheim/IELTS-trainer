@@ -172,14 +172,46 @@ function SpeakingStudioContent() {
     setError(null);
   }
 
-  function readQuestionsAloud() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const text = activePrompt?.questions.join(". ") ?? "";
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-GB";
-    utterance.rate = 0.96;
-    window.speechSynthesis.speak(utterance);
+  const [examinerPlaying, setExaminerPlaying] = useState(false);
+  const examinerAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  async function readQuestionsAloud() {
+    if (!activePrompt) return;
+    setExaminerPlaying(true);
+    try {
+      if (examinerAudioRef.current) {
+        examinerAudioRef.current.pause();
+      }
+      const res = await fetch("/api/listening/audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          turns: [
+            {
+              speaker: "Examiner",
+              role: "lecturer",
+              text: activePrompt.questions.join(". ").replace(/•/g, ""),
+            },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error("Examiner audio unavailable");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      examinerAudioRef.current = audio;
+      audio.onended = () => {
+        setExaminerPlaying(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        setExaminerPlaying(false);
+        URL.revokeObjectURL(url);
+      };
+      await audio.play();
+    } catch {
+      setExaminerPlaying(false);
+    }
   }
 
   async function startRecording() {
@@ -413,10 +445,15 @@ function SpeakingStudioContent() {
               </div>
               <button
                 onClick={readQuestionsAloud}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                disabled={examinerPlaying}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
-                <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
-                Hear Examiner
+                {examinerPlaying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
+                )}
+                {examinerPlaying ? "Speaking..." : "Hear Examiner"}
               </button>
             </div>
 

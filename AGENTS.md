@@ -38,7 +38,7 @@ src/
 │       ├── writing/{evaluate,generate}/route.ts
 │       ├── speaking/{evaluate,generate}/route.ts
 │       ├── reading/{submit,generate}/route.ts
-│       ├── listening/{submit,generate}/route.ts
+│       ├── listening/{submit,generate,audio}/route.ts # Grading, AI scripts, & Edge Neural MP3 TTS
 │       ├── sessions/route.ts & sessions/[id]/route.ts
 │       └── vocab/route.ts & vocab/[id]/route.ts
 ├── proxy.ts                           # Next.js 16 route gate enforcing signed session cookies
@@ -56,6 +56,7 @@ src/
     ├── ielts-scoring.ts               # Official band math, floor checks, 40-Q conversions
     ├── ielts-scoring.test.ts          # Unit tests (run via `npm test`)
     ├── ielts-content.ts               # Built-in curated Academic prompts, passages, scripts
+    ├── tts.ts & tts.test.ts           # Server-side multi-speaker British neural MP3 synthesis (msedge-tts)
     └── llm.ts                         # OpenAI-compatible multi-provider client + Groq Whisper
 ```
 

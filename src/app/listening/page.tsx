@@ -1,16 +1,19 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Eye,
   Headphones,
   Loader2,
+  Pause,
   Play,
+  RotateCcw,
   Send,
   Sparkles,
   Square,
+  Volume2,
   XCircle,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
@@ -39,6 +42,13 @@ interface GradedListening {
   }>;
 }
 
+function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function ListeningSimulatorContent() {
   const searchParams = useSearchParams();
   const roadmapStepId = searchParams.get("roadmapStep");
@@ -58,9 +68,19 @@ function ListeningSimulatorContent() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [strictExamMode, setStrictExamMode] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1.0);
-  const [hasPlayedOnce, setHasPlayedOnce] = useState(false);
+  const [hasCompletedPlayback, setHasCompletedPlayback] = useState(false);
+
+  // Real HTML5 audio player state
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioForExerciseId, setAudioForExerciseId] = useState<string | null>(
+    null
+  );
+  const [turnDurations, setTurnDurations] = useState<number[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTurnIdx, setCurrentTurnIdx] = useState<number>(-1);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
   const [showTranscript, setShowTranscript] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
@@ -68,14 +88,33 @@ function ListeningSimulatorContent() {
   const [submitting, setSubmitting] = useState(false);
   const [graded, setGraded] = useState<GradedListening | null>(null);
   const [roadmapCompleted, setRoadmapCompleted] = useState(false);
-  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
+  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
 
-  const cancelledRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
   const autogenRef = useRef(false);
 
   const activeExercise =
     exercises.find((e) => e.id === selectedId) ?? exercises[0];
+
+  // Clean up Blob URLs on unmount
+  useEffect(() => {
+    return () => {
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+      }
+    };
+  }, []);
+
+  // Keep playbackRate synced live with <audio> element
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate]);
 
   useEffect(() => {
     if (!autogenSection || autogenRef.current) return;
@@ -88,7 +127,8 @@ function ListeningSimulatorContent() {
     })
       .then(async (res) => {
         const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to generate exercise");
+        if (!res.ok)
+          throw new Error(json.error || "Failed to generate exercise");
         if (active && json.exercise) {
           const newEx: ListeningExercise = json.exercise;
           setExercises((prev) => [newEx, ...prev]);
@@ -107,95 +147,157 @@ function ListeningSimulatorContent() {
     };
   }, [autogenSection]);
 
-  useEffect(() => {
-    return () => {
-      cancelledRef.current = true;
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
-
-  function stopAudio() {
-    cancelledRef.current = true;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+  const currentTurnIdx = useMemo(() => {
+    if (!isPlaying && currentTime <= 0) return -1;
+    if (!activeExercise || turnDurations.length === 0) return -1;
+    const totalEstimated = turnDurations.reduce((a, b) => a + b, 0);
+    const scale =
+      duration > 0 && totalEstimated > 0 ? duration / totalEstimated : 1;
+    let acc = 0;
+    for (let i = 0; i < turnDurations.length; i++) {
+      acc += turnDurations[i] * scale;
+      if (currentTime <= acc) return i;
     }
+    return Math.min(activeExercise.turns.length - 1, turnDurations.length - 1);
+  }, [isPlaying, currentTime, duration, turnDurations, activeExercise]);
+
+  function resetAudioState() {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setAudioUrl(null);
+    setAudioForExerciseId(null);
+    setTurnDurations([]);
     setIsPlaying(false);
-    setCurrentTurnIdx(-1);
+    setCurrentTime(0);
+    setDuration(0);
+    setHasCompletedPlayback(false);
   }
 
   function selectExercise(ex: ListeningExercise) {
-    stopAudio();
+    resetAudioState();
     setSelectedId(ex.id);
     setAnswers({});
-    setHasPlayedOnce(false);
     setShowTranscript(false);
     setGraded(null);
     setError(null);
     setStartedAt(null);
   }
 
-  function playAudio() {
+  async function playAudio() {
     if (!activeExercise) return;
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setError(
-        "Your browser does not support Web Speech audio playback. Use Study Mode and reveal the transcript."
-      );
-      return;
-    }
-    if (strictExamMode && hasPlayedOnce && !graded) {
+    if (strictExamMode && hasCompletedPlayback && !graded) {
       return;
     }
 
-    stopAudio();
-    cancelledRef.current = false;
-    setIsPlaying(true);
-    setHasPlayedOnce(true);
+    setError(null);
     if (!startedAt) setStartedAt(Date.now());
 
-    const voices = window.speechSynthesis
-      .getVoices()
-      .filter((v) => v.lang.toLowerCase().startsWith("en"));
+    // If audio is already fetched for this exercise, play / resume immediately
+    if (audioUrl && audioForExerciseId === activeExercise.id && audioRef.current) {
+      try {
+        audioRef.current.playbackRate = playbackRate;
+        await audioRef.current.play();
+        setIsPlaying(true);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? `Could not start audio playback: ${err.message}`
+            : "Could not start audio playback."
+        );
+      }
+      return;
+    }
 
-    const speakTurn = (index: number) => {
-      if (cancelledRef.current || index >= activeExercise.turns.length) {
-        setIsPlaying(false);
-        setCurrentTurnIdx(-1);
-        return;
+    // Fetch synthesized British neural MP3 from server
+    setLoadingAudio(true);
+    try {
+      const res = await fetch("/api/listening/audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ turns: activeExercise.turns }),
+      });
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || `Audio request failed (${res.status})`);
       }
 
-      const turn = activeExercise.turns[index];
-      setCurrentTurnIdx(index);
-
-      const utter = new SpeechSynthesisUtterance(turn.text);
-      utter.lang = "en-GB";
-      utter.rate = playbackRate;
-      if (turn.role === "female") {
-        utter.pitch = 1.12;
-        if (voices[0]) utter.voice = voices[0];
-      } else if (turn.role === "male") {
-        utter.pitch = 0.88;
-        if (voices[1]) utter.voice = voices[1];
-      } else {
-        utter.pitch = 0.96;
-        if (voices[0]) utter.voice = voices[0];
-      }
-
-      utter.onend = () => {
-        if (!cancelledRef.current) {
-          setTimeout(() => speakTurn(index + 1), 350);
+      const durationsHeader = res.headers.get("X-Turn-Durations");
+      let parsedDurations: number[] = [];
+      if (durationsHeader) {
+        try {
+          parsedDurations = JSON.parse(durationsHeader);
+        } catch {
+          parsedDurations = [];
         }
-      };
-      utter.onerror = () => {
-        setIsPlaying(false);
-        setCurrentTurnIdx(-1);
-      };
+      }
 
-      window.speechSynthesis.speak(utter);
-    };
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+      }
+      audioUrlRef.current = url;
+      setAudioUrl(url);
+      setAudioForExerciseId(activeExercise.id);
+      setTurnDurations(parsedDurations);
+      setCurrentTime(0);
 
-    speakTurn(0);
+      const audioEl = audioRef.current;
+      if (audioEl) {
+        audioEl.src = url;
+        audioEl.playbackRate = playbackRate;
+        audioEl.load();
+        await audioEl.play();
+        setIsPlaying(true);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load listening recording. Please try again."
+      );
+      setIsPlaying(false);
+    } finally {
+      setLoadingAudio(false);
+    }
+  }
+
+  function pauseAudio() {
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setIsPlaying(false);
+  }
+
+  function stopAudio() {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      if (audioRef.current.currentTime > 2 && strictExamMode && !graded) {
+        setHasCompletedPlayback(true);
+      }
+      audioRef.current.currentTime = 0;
+    }
+    setIsPlaying(false);
+    setCurrentTime(0);
+  }
+
+  function handleSeek(e: React.MouseEvent<HTMLDivElement>) {
+    if (strictExamMode && !graded) return;
+    if (!audioRef.current || !duration) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(
+      0,
+      Math.min(1, (e.clientX - rect.left) / rect.width)
+    );
+    audioRef.current.currentTime = ratio * duration;
+    setCurrentTime(ratio * duration);
   }
 
   async function handleGenerate(sectionType: "section3" | "section4") {
@@ -208,7 +310,8 @@ function ListeningSimulatorContent() {
         body: JSON.stringify({ sectionType }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to generate exercise");
+      if (!res.ok)
+        throw new Error(json.error || "Failed to generate exercise");
       const newEx: ListeningExercise = json.exercise;
       setExercises((prev) => [newEx, ...prev]);
       selectExercise(newEx);
@@ -223,7 +326,10 @@ function ListeningSimulatorContent() {
 
   async function handleSubmit() {
     if (!activeExercise) return;
-    stopAudio();
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setIsPlaying(false);
     setSubmitting(true);
     setError(null);
     const durationSeconds = startedAt
@@ -266,24 +372,67 @@ function ListeningSimulatorContent() {
     }
   }
 
+  const progressPct =
+    duration > 0
+      ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+      : hasCompletedPlayback
+        ? 100
+        : 0;
+
   const playDisabled =
-    isPlaying || (strictExamMode && hasPlayedOnce && !graded);
+    loadingAudio || (strictExamMode && hasCompletedPlayback && !graded);
+
+  const canSeek = (!strictExamMode || Boolean(graded)) && duration > 0;
 
   return (
     <div className="space-y-6">
+      {/* Hidden native HTML5 audio element driven by real neural MP3 */}
+      <audio
+        ref={audioRef}
+        preload="auto"
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            setDuration(el.duration);
+          }
+          el.playbackRate = playbackRate;
+        }}
+        onDurationChange={(e) => {
+          const el = e.currentTarget;
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            setDuration(el.duration);
+          }
+        }}
+        onTimeUpdate={(e) => {
+          setCurrentTime(e.currentTarget.currentTime);
+        }}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => {
+          setIsPlaying(false);
+          setHasCompletedPlayback(true);
+          if (duration > 0) setCurrentTime(duration);
+        }}
+        onError={() => {
+          setIsPlaying(false);
+          setError("Audio playback encountered an error. Click Play Recording to retry.");
+        }}
+      />
+
       <RoadmapStepBanner
         stepId={roadmapStepId}
         completed={roadmapCompleted}
         bandScore={graded?.overallBand ?? null}
         nextStepOverride={nextRoadmapStep}
       />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
             Listening Exam Simulator
           </h1>
           <p className="text-sm text-slate-600">
-            Practice Academic dialogues &amp; lectures with IELTS-style distractors, self-corrections, and Strict Exam Mode (play once).
+            Natural British multi-speaker neural audio with IELTS-style distractors, self-corrections, and Strict Exam Mode (1 play).
           </p>
         </div>
 
@@ -344,8 +493,9 @@ function ListeningSimulatorContent() {
           <div className="rounded-xl border border-violet-200 bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
-                  {activeExercise.section}
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
+                  <Volume2 className="h-3 w-3" />
+                  {activeExercise.section} · Neural British Audio
                 </span>
                 <h2 className="mt-1.5 text-lg font-bold text-slate-900">
                   {activeExercise.title}
@@ -378,47 +528,95 @@ function ListeningSimulatorContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4">
-              {!isPlaying ? (
+              {loadingAudio ? (
+                <button
+                  disabled
+                  className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white opacity-80"
+                >
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Preparing Audio...
+                </button>
+              ) : !isPlaying ? (
                 <button
                   onClick={playAudio}
                   disabled={playDisabled}
                   className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  {hasPlayedOnce && strictExamMode && !graded
+                  {hasCompletedPlayback && strictExamMode && !graded
                     ? "Played Once (Exam Mode)"
-                    : "Play Recording"}
+                    : currentTime > 0 && currentTime < duration
+                      ? "Resume Recording"
+                      : hasCompletedPlayback
+                        ? "Replay Recording"
+                        : "Play Recording"}
                 </button>
               ) : (
+                <div className="flex items-center gap-2">
+                  {(!strictExamMode || graded) && (
+                    <button
+                      onClick={pauseAudio}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100"
+                    >
+                      <Pause className="h-4 w-4" />
+                      Pause
+                    </button>
+                  )}
+                  <button
+                    onClick={stopAudio}
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                  >
+                    <Square className="h-4 w-4 fill-current" />
+                    Stop
+                  </button>
+                </div>
+              )}
+
+              {(!strictExamMode || graded) && audioUrl && !isPlaying && currentTime > 0 && (
                 <button
-                  onClick={stopAudio}
-                  className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                  onClick={() => {
+                    if (audioRef.current) {
+                      audioRef.current.currentTime = 0;
+                      setCurrentTime(0);
+                    }
+                  }}
+                  title="Restart from 00:00"
+                  className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100"
                 >
-                  <Square className="h-4 w-4 fill-current" />
-                  Stop Audio
+                  <RotateCcw className="h-4 w-4" />
                 </button>
               )}
 
-              <div className="flex-1 min-w-[180px]">
-                <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
+              <div className="flex-1 min-w-[200px]">
+                <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5 gap-2">
                   <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Headphones className="h-3.5 w-3.5 text-violet-600" />
-                    {isPlaying && currentTurnIdx >= 0
-                      ? `Speaking: ${activeExercise.turns[currentTurnIdx]?.speaker} (segment ${currentTurnIdx + 1}/${activeExercise.turns.length})`
-                      : "Read the questions below first, then press Play."}
+                    <Headphones className="h-3.5 w-3.5 text-violet-600 shrink-0" />
+                    {loadingAudio
+                      ? "Synthesizing multi-speaker British audio..."
+                      : isPlaying && currentTurnIdx >= 0
+                        ? `Speaking: ${activeExercise.turns[currentTurnIdx]?.speaker} (part ${currentTurnIdx + 1}/${activeExercise.turns.length})`
+                        : hasCompletedPlayback
+                          ? "Recording finished — review and submit your answers."
+                          : "Read the questions below first, then press Play."}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums shrink-0">
+                    {formatClock(currentTime)} / {formatClock(duration)}
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div
+                  onClick={handleSeek}
+                  role={canSeek ? "slider" : undefined}
+                  aria-label="Audio progress"
+                  aria-valuenow={Math.round(progressPct)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className={`h-2.5 w-full overflow-hidden rounded-full bg-slate-200 ${
+                    canSeek ? "cursor-pointer" : ""
+                  }`}
+                >
                   <div
-                    className="h-full bg-violet-600 transition-all"
-                    style={{
-                      width:
-                        currentTurnIdx >= 0
-                          ? `${((currentTurnIdx + 1) / activeExercise.turns.length) * 100}%`
-                          : hasPlayedOnce
-                            ? "100%"
-                            : "0%",
-                    }}
+                    className="h-full bg-violet-600 transition-[width] duration-150"
+                    style={{ width: `${progressPct}%` }}
                   />
                 </div>
               </div>
@@ -440,7 +638,14 @@ function ListeningSimulatorContent() {
                   Audio Script
                 </div>
                 {activeExercise.turns.map((t, i) => (
-                  <p key={i} className="leading-relaxed text-slate-700">
+                  <p
+                    key={i}
+                    className={`leading-relaxed rounded px-2 py-1 ${
+                      isPlaying && currentTurnIdx === i
+                        ? "bg-violet-100 text-violet-950 font-medium"
+                        : "text-slate-700"
+                    }`}
+                  >
                     <strong className="text-slate-900">{t.speaker}:</strong>{" "}
                     {t.text}
                   </p>
