@@ -11,13 +11,16 @@ import {
   Cpu,
   Headphones,
   Library,
+  Map,
   Mic,
   PenTool,
+  Play,
   Sparkles,
   Target,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
 import { formatBand, MIN_SUBTEST_BAND, TARGET_OVERALL_BAND } from "@/lib/ielts-scoring";
+import type { RoadmapStep } from "@/lib/roadmap";
 
 interface ModuleStat {
   module: "writing" | "speaking" | "reading" | "listening";
@@ -55,6 +58,12 @@ interface DashboardData {
     overallBand: number;
     createdAt: string;
   }>;
+  roadmap: {
+    totalSteps: number;
+    completedCount: number;
+    percentComplete: number;
+    nextStep: RoadmapStep | null;
+  };
   llm: {
     configured: boolean;
     provider: string | null;
@@ -193,6 +202,55 @@ export default function DashboardPage() {
           Could not load database stats: {error}
         </div>
       )}
+
+      {/* Guided Chronological Training CTA */}
+      <section className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-indigo-600">
+              <Map className="h-4 w-4" />
+              <span>10-Day Chronological Training Roadmap</span>
+              {data && (
+                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] text-indigo-700">
+                  {data.roadmap.completedCount}/{data.roadmap.totalSteps} steps (
+                  {data.roadmap.percentComplete}%)
+                </span>
+              )}
+            </div>
+            <h2 className="text-lg font-bold text-slate-900">
+              {data?.roadmap.nextStep
+                ? `Next Up · Day ${data.roadmap.nextStep.day} (${data.roadmap.nextStep.dateLabel}): ${data.roadmap.nextStep.title}`
+                : data
+                  ? "All 10-Day Roadmap Steps Completed!"
+                  : "Loading your next training step..."}
+            </h2>
+            <p className="text-xs text-slate-600 max-w-2xl">
+              {data?.roadmap.nextStep
+                ? `${data.roadmap.nextStep.description} (~${data.roadmap.nextStep.estimatedMinutes} min)`
+                : "Follow the structured daily plan in order—each completed test automatically unlocks the next step."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/roadmap"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              View Full Plan
+            </Link>
+            <Link
+              href={data?.roadmap.nextStep?.href ?? "/roadmap"}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-indigo-700"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              {data && data.roadmap.completedCount > 0
+                ? "Continue Training"
+                : "Start Training"}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {/* 4 Sub-test Cards */}
       <section>

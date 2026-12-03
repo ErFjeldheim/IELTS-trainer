@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   BookmarkPlus,
   Check,
@@ -13,7 +14,12 @@ import {
   Volume2,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import {
+  markRoadmapStepComplete,
+  RoadmapStepBanner,
+} from "@/components/RoadmapStepBanner";
 import { SPEAKING_PROMPTS, type SpeakingPrompt } from "@/lib/ielts-content";
+import type { RoadmapStep } from "@/lib/roadmap";
 
 interface SpeakingEvaluation {
   overallBand: number;
@@ -42,12 +48,30 @@ interface SpeakingEvaluation {
   modelAnswer: string;
 }
 
-export default function SpeakingPage() {
-  const [part, setPart] = useState<"part1" | "part2" | "part3">("part2");
+function SpeakingStudioContent() {
+  const searchParams = useSearchParams();
+  const roadmapStepId = searchParams.get("roadmapStep");
+  const rawPart = searchParams.get("part");
+  const initialPart: "part1" | "part2" | "part3" =
+    rawPart === "part1" || rawPart === "part2" || rawPart === "part3"
+      ? rawPart
+      : "part2";
+  const requestedPromptId = searchParams.get("prompt");
+  const initialPromptObj =
+    SPEAKING_PROMPTS.find(
+      (p) => p.id === requestedPromptId && p.part === initialPart
+    ) ??
+    SPEAKING_PROMPTS.find((p) => p.part === initialPart) ??
+    SPEAKING_PROMPTS[1];
+  const shouldAutogen = searchParams.get("autogen") === "1";
+
+  const [part, setPart] = useState<"part1" | "part2" | "part3">(initialPart);
   const [prompts, setPrompts] = useState<SpeakingPrompt[]>(SPEAKING_PROMPTS);
-  const [selectedId, setSelectedId] = useState<string>("sp-p2-useful-skill");
+  const [selectedId, setSelectedId] = useState<string>(initialPromptObj.id);
   const [prepNotes, setPrepNotes] = useState("");
-  const [prepSecondsLeft, setPrepSecondsLeft] = useState(60);
+  const [prepSecondsLeft, setPrepSecondsLeft] = useState(
+    initialPromptObj.prepSeconds
+  );
   const [prepRunning, setPrepRunning] = useState(false);
 
   // Audio recording state
@@ -59,10 +83,13 @@ export default function SpeakingPage() {
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const autogenRef = useRef(false);
 
   const [generating, setGenerating] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [evaluation, setEvaluation] = useState<SpeakingEvaluation | null>(null);
+  const [roadmapCompleted, setRoadmapCompleted] = useState(false);
+  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedVocab, setSavedVocab] = useState<Record<string, boolean>>({});
 
@@ -75,6 +102,37 @@ export default function SpeakingPage() {
     () => filteredPrompts.find((p) => p.id === selectedId) ?? filteredPrompts[0],
     [filteredPrompts, selectedId]
   );
+
+  useEffect(() => {
+    if (!shouldAutogen || autogenRef.current) return;
+    autogenRef.current = true;
+    let active = true;
+    fetch("/api/speaking/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ part: initialPart }),
+    })
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Failed to generate topic");
+        if (active && json.prompt) {
+          const newPrompt: SpeakingPrompt = json.prompt;
+          setPrompts((prev) => [newPrompt, ...prev]);
+          setSelectedId(newPrompt.id);
+          setPrepSecondsLeft(newPrompt.prepSeconds);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Failed to generate topic"
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [shouldAutogen, initialPart]);
 
   useEffect(() => {
     if (!prepRunning) return;
@@ -226,6 +284,15 @@ export default function SpeakingPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Evaluation failed");
       setEvaluation(json.evaluation);
+      if (roadmapStepId) {
+        const next = await markRoadmapStepComplete({
+          stepId: roadmapStepId,
+          sessionId: json.sessionId,
+          bandScore: json.evaluation.overallBand,
+        });
+        setRoadmapCompleted(true);
+        setNextRoadmapStep(next);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to evaluate speaking"
@@ -263,6 +330,12 @@ export default function SpeakingPage() {
 
   return (
     <div className="space-y-6">
+      <RoadmapStepBanner
+        stepId={roadmapStepId}
+        completed={roadmapCompleted}
+        bandScore={evaluation?.overallBand ?? null}
+        nextStepOverride={nextRoadmapStep}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Speaking Studio</h1>
@@ -658,5 +731,13 @@ export default function SpeakingPage() {
         </section>
       )}
     </div>
+  );
+}
+
+export default function SpeakingPage() {
+  return (
+    <Suspense fallback={null}>
+      <SpeakingStudioContent />
+    </Suspense>
   );
 }

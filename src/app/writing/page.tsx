@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   BookmarkPlus,
   Check,
@@ -13,9 +14,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import {
+  markRoadmapStepComplete,
+  RoadmapStepBanner,
+} from "@/components/RoadmapStepBanner";
 import { formatTask1DataSummary, Task1Visual } from "@/components/Task1Visual";
 import { WRITING_PROMPTS, type WritingPrompt } from "@/lib/ielts-content";
 import { countWords } from "@/lib/ielts-scoring";
+import type { RoadmapStep } from "@/lib/roadmap";
 
 interface WritingEvaluation {
   overallBand: number;
@@ -39,25 +45,43 @@ interface WritingEvaluation {
   band7Rewrite: string;
 }
 
-export default function WritingPage() {
-  const [taskType, setTaskType] = useState<"task1" | "task2">("task2");
+function WritingLabContent() {
+  const searchParams = useSearchParams();
+  const roadmapStepId = searchParams.get("roadmapStep");
+  const initialTask: "task1" | "task2" =
+    searchParams.get("task") === "task1" ? "task1" : "task2";
+  const requestedPromptId = searchParams.get("prompt");
+  const initialPromptId =
+    WRITING_PROMPTS.find(
+      (p) => p.id === requestedPromptId && p.taskType === initialTask
+    )?.id ??
+    WRITING_PROMPTS.find((p) => p.taskType === initialTask)?.id ??
+    "t2-ai-education";
+  const shouldAutogen = searchParams.get("autogen") === "1";
+
+  const [taskType, setTaskType] = useState<"task1" | "task2">(initialTask);
   const [prompts, setPrompts] = useState<WritingPrompt[]>(WRITING_PROMPTS);
-  const [selectedId, setSelectedId] = useState<string>("t2-ai-education");
+  const [selectedId, setSelectedId] = useState<string>(initialPromptId);
   const [customMode, setCustomMode] = useState(false);
   const [customTitle, setCustomTitle] = useState("Custom Academic Prompt");
   const [customPrompt, setCustomPrompt] = useState("");
   const [essay, setEssay] = useState("");
 
   // Countdown timer
-  const [secondsLeft, setSecondsLeft] = useState(40 * 60);
+  const [secondsLeft, setSecondsLeft] = useState(
+    (initialTask === "task1" ? 20 : 40) * 60
+  );
   const [timerRunning, setTimerRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const [generating, setGenerating] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [evaluation, setEvaluation] = useState<WritingEvaluation | null>(null);
+  const [roadmapCompleted, setRoadmapCompleted] = useState(false);
+  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedVocab, setSavedVocab] = useState<Record<string, boolean>>({});
+  const autogenRef = useRef(false);
 
   const filteredPrompts = useMemo(
     () => prompts.filter((p) => p.taskType === taskType),
@@ -71,6 +95,36 @@ export default function WritingPage() {
 
   const minWords = taskType === "task1" ? 150 : 250;
   const wordCount = countWords(essay);
+
+  useEffect(() => {
+    if (!shouldAutogen || autogenRef.current) return;
+    autogenRef.current = true;
+    let active = true;
+    fetch("/api/writing/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ taskType: initialTask }),
+    })
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Failed to generate prompt");
+        if (active && json.prompt) {
+          const newPrompt: WritingPrompt = json.prompt;
+          setPrompts((prev) => [newPrompt, ...prev]);
+          setSelectedId(newPrompt.id);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Prompt generation failed"
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [shouldAutogen, initialTask]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -149,6 +203,15 @@ export default function WritingPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Evaluation failed");
       setEvaluation(json.evaluation);
+      if (roadmapStepId) {
+        const next = await markRoadmapStepComplete({
+          stepId: roadmapStepId,
+          sessionId: json.sessionId,
+          bandScore: json.evaluation.overallBand,
+        });
+        setRoadmapCompleted(true);
+        setNextRoadmapStep(next);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to evaluate essay");
     } finally {
@@ -187,6 +250,12 @@ export default function WritingPage() {
 
   return (
     <div className="space-y-6">
+      <RoadmapStepBanner
+        stepId={roadmapStepId}
+        completed={roadmapCompleted}
+        bandScore={evaluation?.overallBand ?? null}
+        nextStepOverride={nextRoadmapStep}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -587,5 +656,13 @@ export default function WritingPage() {
         </section>
       )}
     </div>
+  );
+}
+
+export default function WritingPage() {
+  return (
+    <Suspense fallback={null}>
+      <WritingLabContent />
+    </Suspense>
   );
 }

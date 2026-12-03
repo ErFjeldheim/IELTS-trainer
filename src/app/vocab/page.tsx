@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Circle,
@@ -9,6 +10,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { RoadmapStepBanner } from "@/components/RoadmapStepBanner";
 
 interface VocabItem {
   id: number;
@@ -31,11 +33,19 @@ const CATEGORIES = [
   { id: "general", label: "General" },
 ];
 
-export default function VocabPage() {
+function VocabBankContent() {
+  const searchParams = useSearchParams();
+  const roadmapStepId = searchParams.get("roadmapStep");
+  const requestedCategory = searchParams.get("category");
+  const initialCategory = CATEGORIES.some((c) => c.id === requestedCategory)
+    ? (requestedCategory as string)
+    : "all";
+  const initialQuizMode = searchParams.get("quiz") === "1";
+
   const [items, setItems] = useState<VocabItem[]>([]);
-  const [category, setCategory] = useState("all");
+  const [category, setCategory] = useState(initialCategory);
   const [search, setSearch] = useState("");
-  const [quizMode, setQuizMode] = useState(false);
+  const [quizMode, setQuizMode] = useState(initialQuizMode);
   const [quizIdx, setQuizIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
 
@@ -129,6 +139,7 @@ export default function VocabPage() {
 
   return (
     <div className="space-y-6">
+      <RoadmapStepBanner stepId={roadmapStepId} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -369,5 +380,13 @@ export default function VocabPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function VocabPage() {
+  return (
+    <Suspense fallback={null}>
+      <VocabBankContent />
+    </Suspense>
   );
 }

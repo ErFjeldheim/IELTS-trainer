@@ -22,7 +22,8 @@ src/
 ├── app/
 │   ├── layout.tsx, globals.css        # Root layout & Tailwind v4 theme
 │   ├── login/page.tsx                 # Single-user sign-in page
-│   ├── page.tsx                       # Readiness dashboard (countdown, 4 sub-tests, weakest criteria)
+│   ├── page.tsx                       # Readiness dashboard (countdown, Start Training CTA, 4 sub-tests)
+│   ├── roadmap/page.tsx               # 10-day chronological training roadmap (Dec 3 -> Dec 12)
 │   ├── writing/page.tsx               # Academic Writing Task 1 (charts/tables) & Task 2
 │   ├── speaking/page.tsx              # Speaking Parts 1–3, MediaRecorder + Whisper STT
 │   ├── reading/page.tsx               # Split-pane timed Academic Reading exam
@@ -33,6 +34,7 @@ src/
 │       ├── auth/{login,logout}/route.ts # HMAC session login (rate-limited) & logout
 │       ├── health/route.ts            # DB + LLM health check (public for Docker HEALTHCHECK)
 │       ├── dashboard/route.ts         # Aggregated scores & floor/target status
+│       ├── roadmap/route.ts & roadmap/complete/route.ts # 10-day roadmap & step completion
 │       ├── writing/{evaluate,generate}/route.ts
 │       ├── speaking/{evaluate,generate}/route.ts
 │       ├── reading/{submit,generate}/route.ts
@@ -43,12 +45,14 @@ src/
 ├── components/
 │   ├── Navbar.tsx                     # Top navigation, countdown pill, Sign out button
 │   ├── BandBadge.tsx                  # Band badge & 5.5 floor / 6.5 target status pills
+│   ├── RoadmapStepBanner.tsx          # Guided banner & next-step handoff inside modules
 │   └── Task1Visual.tsx                # Bar chart & table renderer for Writing Task 1
 ├── db/
-│   ├── schema.ts                      # Drizzle ORM tables: users, practice_sessions, vocab_items
+│   ├── schema.ts                      # Drizzle ORM tables: users, practice_sessions, vocab_items, roadmap_progress
 │   └── index.ts                       # Singleton pg Pool + idempotent ensureDatabaseReady()
 └── lib/
     ├── auth.ts & auth.test.ts         # scrypt password check, HMAC-SHA256 cookies, redirect guard
+    ├── roadmap.ts & roadmap.test.ts   # 10-day chronological plan & next-step progression
     ├── ielts-scoring.ts               # Official band math, floor checks, 40-Q conversions
     ├── ielts-scoring.test.ts          # Unit tests (run via `npm test`)
     ├── ielts-content.ts               # Built-in curated Academic prompts, passages, scripts

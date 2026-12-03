@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   Library,
   LogOut,
+  Map,
   Mic,
   PenTool,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import { daysUntilExam, MIN_SUBTEST_BAND, TARGET_OVERALL_BAND } from "@/lib/ielt
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/roadmap", label: "Roadmap", icon: Map },
   { href: "/writing", label: "Writing", icon: PenTool },
   { href: "/speaking", label: "Speaking", icon: Mic },
   { href: "/reading", label: "Reading", icon: BookOpen },

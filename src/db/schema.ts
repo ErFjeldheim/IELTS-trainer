@@ -46,7 +46,16 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const roadmapProgress = pgTable("roadmap_progress", {
+  stepId: text("step_id").primaryKey(),
+  completed: boolean("completed").default(true).notNull(),
+  sessionId: integer("session_id"),
+  bandScore: real("band_score"),
+  completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export type User = typeof users.$inferSelect;
+export type RoadmapProgress = typeof roadmapProgress.$inferSelect;
 export type PracticeSession = typeof practiceSessions.$inferSelect;
 export type NewPracticeSession = typeof practiceSessions.$inferInsert;
 export type VocabItem = typeof vocabItems.$inferSelect;

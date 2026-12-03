@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import { RoadmapStepBanner } from "@/components/RoadmapStepBanner";
 
 interface SessionItem {
   id: number;
@@ -19,9 +21,18 @@ interface SessionItem {
   createdAt: string;
 }
 
-export default function HistoryPage() {
+function HistoryContent() {
+  const searchParams = useSearchParams();
+  const roadmapStepId = searchParams.get("roadmapStep");
+  const requestedModule = searchParams.get("module");
+  const validFilters = ["all", "writing", "speaking", "reading", "listening"];
+  const initialFilter =
+    requestedModule && validFilters.includes(requestedModule)
+      ? requestedModule
+      : "all";
+
   const [sessions, setSessions] = useState<SessionItem[]>([]);
-  const [filter, setFilter] = useState<string>("all");
+  const [filter, setFilter] = useState<string>(initialFilter);
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -50,6 +61,7 @@ export default function HistoryPage() {
 
   return (
     <div className="space-y-6">
+      <RoadmapStepBanner stepId={roadmapStepId} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -182,5 +194,13 @@ export default function HistoryPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function HistoryPage() {
+  return (
+    <Suspense fallback={null}>
+      <HistoryContent />
+    </Suspense>
   );
 }

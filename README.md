@@ -8,6 +8,9 @@ Live deployment: **https://ielts.fjelldata.com**
 
 ## Features
 
+- **10-Day Guided Training Roadmap (`/roadmap`)**:
+  - Structured chronological study schedule from **Day 1 (Dec 3)** through **Day 10 (Dec 12)** with a single **"Start Training"** / **"Continue Training"** button on both the Dashboard and Roadmap page
+  - Deep-links straight into each module (including auto-generated AI practice sets on later days), auto-completes graded steps upon submission, saves progress in PostgreSQL, and hands off immediately to the next chronological step
 - **Readiness Dashboard (`/`)**:
   - Exam countdown to **December 12, 2026**
   - Official IELTS overall Band rounding (`0.25 → 0.5`, `0.75 → next whole band`)

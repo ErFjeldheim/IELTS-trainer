@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Clock,
@@ -10,7 +11,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import {
+  markRoadmapStepComplete,
+  RoadmapStepBanner,
+} from "@/components/RoadmapStepBanner";
 import { READING_PASSAGES, type ReadingPassage } from "@/lib/ielts-content";
+import type { RoadmapStep } from "@/lib/roadmap";
 
 interface GradedResult {
   overallBand: number;
@@ -27,11 +33,21 @@ interface GradedResult {
   }>;
 }
 
-export default function ReadingPage() {
+function ReadingExamContent() {
+  const searchParams = useSearchParams();
+  const roadmapStepId = searchParams.get("roadmapStep");
+  const requestedPassageId = searchParams.get("passage");
+  const initialPassage =
+    READING_PASSAGES.find((p) => p.id === requestedPassageId) ??
+    READING_PASSAGES[0];
+  const shouldAutogen = searchParams.get("autogen") === "1";
+
   const [passages, setPassages] = useState<ReadingPassage[]>(READING_PASSAGES);
-  const [selectedId, setSelectedId] = useState<string>(READING_PASSAGES[0].id);
+  const [selectedId, setSelectedId] = useState<string>(initialPassage.id);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [secondsLeft, setSecondsLeft] = useState(15 * 60);
+  const [secondsLeft, setSecondsLeft] = useState(
+    initialPassage.recommendedMinutes * 60
+  );
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
 
@@ -39,10 +55,44 @@ export default function ReadingPage() {
   const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [graded, setGraded] = useState<GradedResult | null>(null);
+  const [roadmapCompleted, setRoadmapCompleted] = useState(false);
+  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const autogenRef = useRef(false);
 
   const activePassage =
     passages.find((p) => p.id === selectedId) ?? passages[0];
+
+  useEffect(() => {
+    if (!shouldAutogen || autogenRef.current) return;
+    autogenRef.current = true;
+    let active = true;
+    fetch("/api/reading/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Failed to generate passage");
+        if (active && json.passage) {
+          const newPassage: ReadingPassage = json.passage;
+          setPassages((prev) => [newPassage, ...prev]);
+          setSelectedId(newPassage.id);
+          setSecondsLeft(newPassage.recommendedMinutes * 60);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Failed to generate passage"
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [shouldAutogen]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -112,6 +162,15 @@ export default function ReadingPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Grading failed");
       setGraded(json.result);
+      if (roadmapStepId) {
+        const next = await markRoadmapStepComplete({
+          stepId: roadmapStepId,
+          sessionId: json.sessionId,
+          bandScore: json.result.overallBand,
+        });
+        setRoadmapCompleted(true);
+        setNextRoadmapStep(next);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit");
     } finally {
@@ -124,6 +183,12 @@ export default function ReadingPage() {
 
   return (
     <div className="space-y-6">
+      <RoadmapStepBanner
+        stepId={roadmapStepId}
+        completed={roadmapCompleted}
+        bandScore={graded?.overallBand ?? null}
+        nextStepOverride={nextRoadmapStep}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -343,5 +408,13 @@ export default function ReadingPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ReadingPage() {
+  return (
+    <Suspense fallback={null}>
+      <ReadingExamContent />
+    </Suspense>
   );
 }

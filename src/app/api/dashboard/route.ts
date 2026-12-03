@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
 import { ensureDatabaseReady, getDb } from "@/db";
-import { practiceSessions, vocabItems, type IeltsModule } from "@/db/schema";
+import {
+  practiceSessions,
+  roadmapProgress,
+  vocabItems,
+  type IeltsModule,
+} from "@/db/schema";
 import {
   calculateOverallBand,
   daysUntilExam,
@@ -12,6 +17,7 @@ import {
   TARGET_OVERALL_BAND,
 } from "@/lib/ielts-scoring";
 import { getLlmStatus } from "@/lib/llm";
+import { getNextRoadmapStep, ROADMAP_STEPS } from "@/lib/roadmap";
 
 export const dynamic = "force-dynamic";
 
@@ -22,14 +28,20 @@ export async function GET() {
     await ensureDatabaseReady();
     const db = getDb();
 
-    const [sessions, vocab] = await Promise.all([
+    const [sessions, vocab, roadmapRows] = await Promise.all([
       db
         .select()
         .from(practiceSessions)
         .orderBy(desc(practiceSessions.createdAt))
         .limit(100),
       db.select().from(vocabItems),
+      db.select().from(roadmapProgress),
     ]);
+
+    const completedStepIds = new Set(
+      roadmapRows.filter((r) => r.completed).map((r) => r.stepId)
+    );
+    const nextRoadmapStep = getNextRoadmapStep(completedStepIds);
 
     const moduleStats = MODULES.map((mod) => {
       const modSessions = sessions.filter((s) => s.module === mod);
@@ -112,6 +124,14 @@ export async function GET() {
       modules: moduleStats,
       weakestCriteria,
       recentSessions: sessions.slice(0, 10),
+      roadmap: {
+        totalSteps: ROADMAP_STEPS.length,
+        completedCount: completedStepIds.size,
+        percentComplete: Math.round(
+          (completedStepIds.size / ROADMAP_STEPS.length) * 100
+        ),
+        nextStep: nextRoadmapStep,
+      },
       llm: getLlmStatus(),
     });
   } catch (err) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Eye,
@@ -14,9 +15,14 @@ import {
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
 import {
+  markRoadmapStepComplete,
+  RoadmapStepBanner,
+} from "@/components/RoadmapStepBanner";
+import {
   LISTENING_EXERCISES,
   type ListeningExercise,
 } from "@/lib/ielts-content";
+import type { RoadmapStep } from "@/lib/roadmap";
 
 interface GradedListening {
   overallBand: number;
@@ -33,12 +39,22 @@ interface GradedListening {
   }>;
 }
 
-export default function ListeningPage() {
+function ListeningSimulatorContent() {
+  const searchParams = useSearchParams();
+  const roadmapStepId = searchParams.get("roadmapStep");
+  const requestedExerciseId = searchParams.get("exercise");
+  const initialExercise =
+    LISTENING_EXERCISES.find((e) => e.id === requestedExerciseId) ??
+    LISTENING_EXERCISES[0];
+  const autogenParam = searchParams.get("autogen");
+  const autogenSection: "section3" | "section4" | null =
+    autogenParam === "section3" || autogenParam === "section4"
+      ? autogenParam
+      : null;
+
   const [exercises, setExercises] =
     useState<ListeningExercise[]>(LISTENING_EXERCISES);
-  const [selectedId, setSelectedId] = useState<string>(
-    LISTENING_EXERCISES[0].id
-  );
+  const [selectedId, setSelectedId] = useState<string>(initialExercise.id);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [strictExamMode, setStrictExamMode] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1.0);
@@ -51,12 +67,45 @@ export default function ListeningPage() {
   const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [graded, setGraded] = useState<GradedListening | null>(null);
+  const [roadmapCompleted, setRoadmapCompleted] = useState(false);
+  const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const cancelledRef = useRef(false);
+  const autogenRef = useRef(false);
 
   const activeExercise =
     exercises.find((e) => e.id === selectedId) ?? exercises[0];
+
+  useEffect(() => {
+    if (!autogenSection || autogenRef.current) return;
+    autogenRef.current = true;
+    let active = true;
+    fetch("/api/listening/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sectionType: autogenSection }),
+    })
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Failed to generate exercise");
+        if (active && json.exercise) {
+          const newEx: ListeningExercise = json.exercise;
+          setExercises((prev) => [newEx, ...prev]);
+          setSelectedId(newEx.id);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Failed to generate listening"
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [autogenSection]);
 
   useEffect(() => {
     return () => {
@@ -201,6 +250,15 @@ export default function ListeningPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Grading failed");
       setGraded(json.result);
+      if (roadmapStepId) {
+        const next = await markRoadmapStepComplete({
+          stepId: roadmapStepId,
+          sessionId: json.sessionId,
+          bandScore: json.result.overallBand,
+        });
+        setRoadmapCompleted(true);
+        setNextRoadmapStep(next);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submit failed");
     } finally {
@@ -213,6 +271,12 @@ export default function ListeningPage() {
 
   return (
     <div className="space-y-6">
+      <RoadmapStepBanner
+        stepId={roadmapStepId}
+        completed={roadmapCompleted}
+        bandScore={graded?.overallBand ?? null}
+        nextStepOverride={nextRoadmapStep}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -505,5 +569,13 @@ export default function ListeningPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ListeningPage() {
+  return (
+    <Suspense fallback={null}>
+      <ListeningSimulatorContent />
+    </Suspense>
   );
 }

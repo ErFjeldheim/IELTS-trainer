@@ -210,6 +210,13 @@ export async function ensureDatabaseReady(): Promise<void> {
           review_count INTEGER NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        CREATE TABLE IF NOT EXISTS roadmap_progress (
+          step_id TEXT PRIMARY KEY,
+          completed BOOLEAN NOT NULL DEFAULT TRUE,
+          session_id INTEGER,
+          band_score REAL,
+          completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
       `);
 
       const { rows } = await pool.query<{ count: string }>(
