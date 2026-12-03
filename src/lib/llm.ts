@@ -25,8 +25,13 @@ function getOpenRouterEvalModel(): string {
 }
 
 function getOpenRouterAudioModel(): string {
+  return process.env.OPENROUTER_AUDIO_MODEL?.trim() || "meta/muse-ember";
+}
+
+function getOpenRouterAudioFallbackModel(): string {
   return (
-    process.env.OPENROUTER_AUDIO_MODEL?.trim() || "google/gemini-2.5-flash"
+    process.env.OPENROUTER_AUDIO_FALLBACK_MODEL?.trim() ||
+    "google/gemini-3.8-flash"
   );
 }
 
@@ -257,61 +262,77 @@ export async function generateStructuredJsonWithAudio<
     throw new Error("OPENROUTER_API_KEY is not configured for native audio");
   }
 
-  const model = getOpenRouterAudioModel();
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${openrouterKey}`,
-      "Content-Type": "application/json",
-      ...OPENROUTER_HEADERS,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: params.temperature ?? 0.25,
-      max_tokens: params.maxTokens ?? 2600,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: params.systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: params.userPrompt },
+  const audioModels = Array.from(
+    new Set([getOpenRouterAudioModel(), getOpenRouterAudioFallbackModel()])
+  );
+  const errors: string[] = [];
+
+  for (const model of audioModels) {
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openrouterKey}`,
+          "Content-Type": "application/json",
+          ...OPENROUTER_HEADERS,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: params.temperature ?? 0.25,
+          max_tokens: params.maxTokens ?? 2600,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: params.systemPrompt },
             {
-              type: "input_audio",
-              input_audio: {
-                data: params.audioBase64,
-                format: params.audioFormat,
-              },
+              role: "user",
+              content: [
+                { type: "text", text: params.userPrompt },
+                {
+                  type: "input_audio",
+                  input_audio: {
+                    data: params.audioBase64,
+                    format: params.audioFormat,
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-    }),
-  });
+        }),
+      });
 
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(
-      `OpenRouter audio request failed (${res.status}): ${errBody.slice(0, 300)}`
-    );
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => "");
+        throw new Error(
+          `HTTP ${res.status}: ${errBody.slice(0, 300)}`
+        );
+      }
+
+      const json = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = json.choices?.[0]?.message?.content;
+      if (!content) {
+        throw new Error("Empty response from OpenRouter multimodal model");
+      }
+
+      const parsedJson = JSON.parse(extractJsonObject(content));
+      const validated = params.schema.parse(parsedJson);
+
+      return {
+        data: validated,
+        provider: "openrouter",
+        model,
+      };
+    } catch (err) {
+      errors.push(
+        `${model}: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
   }
 
-  const json = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const content = json.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error("Empty response from OpenRouter multimodal model");
-  }
-
-  const parsedJson = JSON.parse(extractJsonObject(content));
-  const validated = params.schema.parse(parsedJson);
-
-  return {
-    data: validated,
-    provider: "openrouter",
-    model,
-  };
+  throw new Error(
+    `OpenRouter native audio models failed. Details: ${errors.join(" | ")}`
+  );
 }
 
 export async function transcribeAudioWithGroq(file: File): Promise<{
