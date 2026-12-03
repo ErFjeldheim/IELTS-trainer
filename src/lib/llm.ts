@@ -20,18 +20,26 @@ const OPENROUTER_HEADERS = {
 function getOpenRouterEvalModel(): string {
   return (
     process.env.OPENROUTER_EVAL_MODEL?.trim() ||
-    "anthropic/claude-sonnet-4.5"
+    "anthropic/claude-sonnet-5.5"
   );
 }
 
 function getOpenRouterAudioModel(): string {
-  return process.env.OPENROUTER_AUDIO_MODEL?.trim() || "meta/muse-ember";
+  return (
+    process.env.OPENROUTER_AUDIO_MODEL?.trim() || "google/gemini-4-hydrogen"
+  );
 }
 
 function getOpenRouterAudioFallbackModel(): string {
   return (
     process.env.OPENROUTER_AUDIO_FALLBACK_MODEL?.trim() ||
     "google/gemini-3.8-flash"
+  );
+}
+
+function getOpenRouterGenModel(): string {
+  return (
+    process.env.OPENROUTER_MODEL?.trim() || "anthropic/claude-haiku-5.5"
   );
 }
 
@@ -86,8 +94,14 @@ function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
           provider: "openrouter",
           baseURL: "https://openrouter.ai/api/v1",
           apiKey: openrouterKey,
-          model:
-            process.env.OPENROUTER_MODEL?.trim() || getOpenRouterAudioModel(),
+          model: getOpenRouterGenModel(),
+          extraHeaders: OPENROUTER_HEADERS,
+        },
+        {
+          provider: "openrouter",
+          baseURL: "https://openrouter.ai/api/v1",
+          apiKey: openrouterKey,
+          model: "meta/muse-ember",
           extraHeaders: OPENROUTER_HEADERS,
         },
       ]
