@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { generateStructuredJson } from "@/lib/llm";
+
+const reqSchema = z.object({
+  sectionType: z.enum(["section3", "section4"]).optional().default("section3"),
+  topicHint: z.string().trim().max(120).optional(),
+});
+
+const genSchema = z.object({
+  section: z.string(),
+  title: z.string(),
+  context: z.string(),
+  turns: z
+    .array(
+      z.object({
+        speaker: z.string(),
+        role: z.enum(["female", "male", "lecturer"]),
+        text: z.string(),
+      })
+    )
+    .min(5)
+    .max(10),
+  questions: z
+    .array(
+      z.object({
+        id: z.string(),
+        type: z.enum(["mcq", "short"]),
+        prompt: z.string(),
+        options: z.array(z.string()).optional(),
+        acceptedAnswers: z.array(z.string()).min(1),
+        explanation: z.string(),
+      })
+    )
+    .min(5)
+    .max(7),
+});
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = reqSchema.parse(await request.json().catch(() => ({})));
+
+    const style =
+      body.sectionType === "section3"
+        ? "Section 3: a natural dialogue between two university students (female + male) planning an academic assignment, including realistic IELTS distractors and self-corrections (e.g., changing a number or date)."
+        : "Section 4: a clear university mini-lecture by a single lecturer (role: 'lecturer') with 5-6 spoken segments containing facts, figures, causes, and key terms.";
+
+    const { data } = await generateStructuredJson({
+      systemPrompt: `You write exam-authentic IELTS Listening scripts and comprehension questions.
+Create ${style}
+Create 6 questions in chronological order matching the audio (mix of "mcq" with 4 options and "short" 1-2 word/number answers).
+For "short" answers, include common acceptable variants in acceptedAnswers (e.g. ["15", "15 minutes", "fifteen"]).
+
+Return ONLY valid JSON:
+{
+  "section": "Section 3 — Academic Discussion",
+  "title": "...",
+  "context": "One sentence setting the scene.",
+  "turns": [{ "speaker": "Anna", "role": "female", "text": "..." }],
+  "questions": [
+    {
+      "id": "lq1",
+      "type": "short",
+      "prompt": "...",
+      "acceptedAnswers": ["..."],
+      "explanation": "..."
+    }
+  ]
+}`,
+      userPrompt: `Generate an IELTS Listening ${body.sectionType} exercise${body.topicHint ? ` about "${body.topicHint}"` : " on an interesting university/science/society topic"}.`,
+      schema: genSchema,
+      temperature: 0.7,
+      maxTokens: 3000,
+    });
+
+    return NextResponse.json({
+      exercise: {
+        id: `ai-ls-${Date.now()}`,
+        ...data,
+      },
+    });
+  } catch (err) {
+    console.error("Listening generate error:", err);
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Failed to generate listening exercise",
+      },
+      { status: 500 }
+    );
+  }
+}
