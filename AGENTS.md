@@ -21,6 +21,7 @@ This file documents the architecture, conventions, infrastructure, and verificat
 src/
 ├── app/
 │   ├── layout.tsx, globals.css        # Root layout & Tailwind v4 theme
+│   ├── login/page.tsx                 # Single-user sign-in page
 │   ├── page.tsx                       # Readiness dashboard (countdown, 4 sub-tests, weakest criteria)
 │   ├── writing/page.tsx               # Academic Writing Task 1 (charts/tables) & Task 2
 │   ├── speaking/page.tsx              # Speaking Parts 1–3, MediaRecorder + Whisper STT
@@ -29,7 +30,8 @@ src/
 │   ├── vocab/page.tsx                 # Academic Vocab & Collocation Bank + Flashcards
 │   ├── history/page.tsx               # Session history & expandable examiner reports
 │   └── api/
-│       ├── health/route.ts            # DB + LLM health check (used by Docker HEALTHCHECK)
+│       ├── auth/{login,logout}/route.ts # HMAC session login (rate-limited) & logout
+│       ├── health/route.ts            # DB + LLM health check (public for Docker HEALTHCHECK)
 │       ├── dashboard/route.ts         # Aggregated scores & floor/target status
 │       ├── writing/{evaluate,generate}/route.ts
 │       ├── speaking/{evaluate,generate}/route.ts
@@ -37,14 +39,16 @@ src/
 │       ├── listening/{submit,generate}/route.ts
 │       ├── sessions/route.ts & sessions/[id]/route.ts
 │       └── vocab/route.ts & vocab/[id]/route.ts
+├── proxy.ts                           # Next.js 16 route gate enforcing signed session cookies
 ├── components/
-│   ├── Navbar.tsx                     # Top navigation + countdown pill
+│   ├── Navbar.tsx                     # Top navigation, countdown pill, Sign out button
 │   ├── BandBadge.tsx                  # Band badge & 5.5 floor / 6.5 target status pills
 │   └── Task1Visual.tsx                # Bar chart & table renderer for Writing Task 1
 ├── db/
-│   ├── schema.ts                      # Drizzle ORM tables: practice_sessions, vocab_items
+│   ├── schema.ts                      # Drizzle ORM tables: users, practice_sessions, vocab_items
 │   └── index.ts                       # Singleton pg Pool + idempotent ensureDatabaseReady()
 └── lib/
+    ├── auth.ts & auth.test.ts         # scrypt password check, HMAC-SHA256 cookies, redirect guard
     ├── ielts-scoring.ts               # Official band math, floor checks, 40-Q conversions
     ├── ielts-scoring.test.ts          # Unit tests (run via `npm test`)
     ├── ielts-content.ts               # Built-in curated Academic prompts, passages, scripts

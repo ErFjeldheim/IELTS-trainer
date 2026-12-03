@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   GraduationCap,
@@ -9,6 +9,7 @@ import {
   History,
   LayoutDashboard,
   Library,
+  LogOut,
   Mic,
   PenTool,
 } from "lucide-react";
@@ -26,7 +27,18 @@ const NAV_ITEMS = [
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const daysLeft = daysUntilExam();
+
+  if (pathname === "/login") {
+    return null;
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+    router.refresh();
+  }
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -69,10 +81,20 @@ export function Navbar() {
           })}
         </nav>
 
-        <div className="hidden items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 sm:flex">
-          <span>Dec 12</span>
-          <span className="text-indigo-300">•</span>
-          <span>{daysLeft}d left</span>
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 sm:flex">
+            <span>Dec 12</span>
+            <span className="text-indigo-300">•</span>
+            <span>{daysLeft}d left</span>
+          </div>
+          <button
+            onClick={handleLogout}
+            title="Sign out"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Sign out</span>
+          </button>
         </div>
       </div>
 

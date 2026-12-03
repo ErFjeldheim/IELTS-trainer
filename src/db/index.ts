@@ -173,6 +173,13 @@ export async function ensureDatabaseReady(): Promise<void> {
     globalForDb.schemaReadyPromise = (async () => {
       const pool = getPool();
       await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id SERIAL PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
         CREATE TABLE IF NOT EXISTS practice_sessions (
           id SERIAL PRIMARY KEY,
           module TEXT NOT NULL,

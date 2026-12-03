@@ -90,6 +90,10 @@ See [`.env.example`](.env.example) for the complete reference:
 | `NEXT_PUBLIC_EXAM_DATE` | Exam date (`YYYY-MM-DD`) | `2026-12-12` |
 | `NEXT_PUBLIC_TARGET_BAND` | Target overall Band score | `6.5` |
 | `NEXT_PUBLIC_MIN_SUBTEST_BAND` | Minimum Band floor per sub-test | `5.5` |
+| `AUTH_USERNAME` | Single-user login username | *(required)* |
+| `AUTH_PASSWORD_HASH` | Salted `scrypt` password hash (`scrypt:<salt>:<hash>`) | *(required in prod)* |
+| `AUTH_PASSWORD` | Plaintext password fallback (local dev only) | *(optional)* |
+| `AUTH_SECRET` | Secret key (≥16 chars) used to sign `HttpOnly` HMAC session cookies | *(required)* |
 
 ---
 
