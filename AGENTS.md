@@ -77,7 +77,7 @@ src/
 
 - All LLM calls go through `generateStructuredJson()` / `generateStructuredJsonWithAudio()` in `src/lib/llm.ts` and **must** validate model outputs with a `zod` schema.
 - Hybrid routing (benchmarked via Artificial Analysis Intelligence Index v5):
-  - **Writing Examiner (`tier: "evaluate"`):** OpenRouter `anthropic/claude-sonnet-5.5` (AA Index 55) → `google/gemini-4-hydrogen` (AA Index 54) → free Groq fallback.
+  - **Writing Examiner (`tier: "evaluate"`):** OpenRouter `openai/gpt-6.2-sol` (`reasoning_effort: "high"`, AA Index 55–56) → `google/gemini-4-hydrogen` (AA Index 54) → free Groq fallback.
   - **Speaking Native-Audio Examiner:** OpenRouter `google/gemini-4-hydrogen` (`input_audio`, AA Index 54) → `google/gemini-3.8-flash` → transcript fallback, paired with free Groq `whisper-large-v3-turbo` verbatim transcription.
   - **Content Generators (`tier: "generate"`):** Free Groq (`llama-3.3-70b-versatile`) first → OpenRouter `anthropic/claude-haiku-5.5` (AA Index 37) / `meta/muse-ember` (AA Index 36) fallback.
 - Never expose `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, or `DATABASE_URL` to client components (`NEXT_PUBLIC_*` must never hold secrets).

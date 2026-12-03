@@ -9,6 +9,7 @@ interface ProviderTarget {
   baseURL: string;
   apiKey: string;
   model: string;
+  reasoningEffort?: "low" | "medium" | "high";
   extraHeaders?: Record<string, string>;
 }
 
@@ -18,10 +19,19 @@ const OPENROUTER_HEADERS = {
 };
 
 function getOpenRouterEvalModel(): string {
-  return (
-    process.env.OPENROUTER_EVAL_MODEL?.trim() ||
-    "anthropic/claude-sonnet-5.5"
-  );
+  return process.env.OPENROUTER_EVAL_MODEL?.trim() || "openai/gpt-6.2-sol";
+}
+
+function getOpenRouterEvalReasoningEffort(): "low" | "medium" | "high" | undefined {
+  const model = getOpenRouterEvalModel();
+  const configured = process.env.OPENROUTER_EVAL_REASONING_EFFORT?.trim().toLowerCase();
+  if (configured === "low" || configured === "medium" || configured === "high") {
+    return configured;
+  }
+  if (model.startsWith("openai/gpt-6")) {
+    return "high";
+  }
+  return undefined;
 }
 
 function getOpenRouterAudioModel(): string {
@@ -76,6 +86,7 @@ function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
           baseURL: "https://openrouter.ai/api/v1",
           apiKey: openrouterKey,
           model: getOpenRouterEvalModel(),
+          reasoningEffort: getOpenRouterEvalReasoningEffort(),
           extraHeaders: OPENROUTER_HEADERS,
         },
         {
@@ -208,16 +219,23 @@ export async function generateStructuredJson<T extends z.ZodTypeAny>(params: {
         defaultHeaders: target.extraHeaders,
       });
 
-      const completion = await client.chat.completions.create({
-        model: target.model,
-        temperature: params.temperature ?? 0.25,
-        max_tokens: params.maxTokens ?? 2600,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: params.systemPrompt },
-          { role: "user", content: params.userPrompt },
-        ],
-      });
+      const requestBody: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming =
+        {
+          model: target.model,
+          max_tokens: target.reasoningEffort
+            ? Math.max(params.maxTokens ?? 2600, 8192)
+            : (params.maxTokens ?? 2600),
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
+          ],
+          ...(target.reasoningEffort
+            ? { reasoning_effort: target.reasoningEffort }
+            : { temperature: params.temperature ?? 0.25 }),
+        };
+
+      const completion = await client.chat.completions.create(requestBody);
 
       const content = completion.choices[0]?.message?.content;
       if (!content) {
