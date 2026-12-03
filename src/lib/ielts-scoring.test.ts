@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   roundIeltsBand,
   calculateOverallBand,
+  calculateWritingCombinedBand,
+  evaluateExamOutcome,
   getSubtestStatus,
   rawScoreToAcademicReadingBand,
   rawScoreToListeningBand,
@@ -52,5 +54,33 @@ describe("IELTS scoring rules", () => {
     assert.equal(countWords(""), 0);
     assert.equal(countWords("   "), 0);
     assert.equal(countWords("Hello   world\nfrom IELTS"), 4);
+  });
+
+  it("applies official 1/3 Task 1 + 2/3 Task 2 Writing weighting and exam outcome checks", () => {
+    // (6.0 + 2 * 7.0) / 3 = 6.666 -> 6.5
+    assert.equal(calculateWritingCombinedBand(6.0, 7.0), 6.5);
+    // (5.5 + 2 * 6.5) / 3 = 6.166 -> 6.0
+    assert.equal(calculateWritingCombinedBand(5.5, 6.5), 6.0);
+
+    const passed = evaluateExamOutcome({
+      listening: 7.0,
+      reading: 6.5,
+      writing: 6.0,
+      speaking: 6.5,
+    });
+    assert.equal(passed.overallBand, 6.5);
+    assert.equal(passed.anyBelowFloor, false);
+    assert.equal(passed.passedGoal, true);
+
+    const failedFloor = evaluateExamOutcome({
+      listening: 7.5,
+      reading: 7.0,
+      writing: 5.0,
+      speaking: 7.0,
+    });
+    assert.equal(failedFloor.overallBand, 6.5);
+    assert.equal(failedFloor.anyBelowFloor, true);
+    assert.equal(failedFloor.passedGoal, false);
+    assert.deepEqual(failedFloor.belowFloorModules, ["Writing"]);
   });
 });

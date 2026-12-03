@@ -19,6 +19,7 @@ import {
   RoadmapStepBanner,
 } from "@/components/RoadmapStepBanner";
 import { formatTask1DataSummary, Task1Visual } from "@/components/Task1Visual";
+import { useTrainingMode } from "@/components/TrainingModeContext";
 import { WRITING_PROMPTS, type WritingPrompt } from "@/lib/ielts-content";
 import { countWords } from "@/lib/ielts-scoring";
 import type { RoadmapStep } from "@/lib/roadmap";
@@ -46,6 +47,7 @@ interface WritingEvaluation {
 }
 
 function WritingLabContent() {
+  const { isExamMode } = useTrainingMode();
   const searchParams = useSearchParams();
   const roadmapStepId = searchParams.get("roadmapStep");
   const initialTask: "task1" | "task2" =
@@ -82,6 +84,8 @@ function WritingLabContent() {
   const [error, setError] = useState<string | null>(null);
   const [savedVocab, setSavedVocab] = useState<Record<string, boolean>>({});
   const autogenRef = useRef(false);
+  const autoSubmittedRef = useRef(false);
+  const handleEvaluateRef = useRef<() => void>(() => {});
 
   const filteredPrompts = useMemo(
     () => prompts.filter((p) => p.taskType === taskType),
@@ -126,14 +130,32 @@ function WritingLabContent() {
     };
   }, [shouldAutogen, initialTask]);
 
+  const activeTimerRunning = isExamMode
+    ? !evaluation && !evaluating && secondsLeft > 0
+    : timerRunning;
+
   useEffect(() => {
-    if (!timerRunning) return;
+    if (!activeTimerRunning) return;
     const id = setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(id);
-  }, [timerRunning]);
+  }, [activeTimerRunning]);
+
+  // Exam Mode: auto-submit immediately when countdown reaches 00:00
+  useEffect(() => {
+    if (
+      isExamMode &&
+      secondsLeft === 0 &&
+      !evaluation &&
+      !evaluating &&
+      !autoSubmittedRef.current
+    ) {
+      autoSubmittedRef.current = true;
+      handleEvaluateRef.current();
+    }
+  }, [isExamMode, secondsLeft, evaluation, evaluating]);
 
   function switchTaskType(next: "task1" | "task2") {
     setTaskType(next);
@@ -145,6 +167,7 @@ function WritingLabContent() {
     setTimerRunning(false);
     setEvaluation(null);
     setError(null);
+    autoSubmittedRef.current = false;
   }
 
   async function handleGeneratePrompt() {
@@ -185,6 +208,16 @@ function WritingLabContent() {
       return;
     }
 
+    if (essay.trim().length < 20) {
+      setError(
+        isExamMode
+          ? "Time expired before 20 characters were written. In the real IELTS exam, an incomplete response receives Band 0–1."
+          : "Please write at least 20 characters before submitting."
+      );
+      setEvaluating(false);
+      return;
+    }
+
     try {
       const res = await fetch("/api/writing/evaluate", {
         method: "POST",
@@ -218,6 +251,12 @@ function WritingLabContent() {
       setEvaluating(false);
     }
   }
+
+  useEffect(() => {
+    handleEvaluateRef.current = () => {
+      void handleEvaluate();
+    };
+  });
 
   async function saveUpgradeToVocab(upgrade: {
     basic: string;
@@ -376,16 +415,18 @@ function WritingLabContent() {
                     <Task1Visual data={activePrompt.chartData} />
                   )}
 
-                  <div className="rounded-lg bg-slate-50 p-3.5">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      Band 6.5+ Checklist
+                  {!isExamMode && (
+                    <div className="rounded-lg bg-slate-50 p-3.5">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        Band 6.5+ Checklist (Practice Mode)
+                      </div>
+                      <ul className="mt-1.5 space-y-1 text-xs text-slate-600 list-disc pl-4">
+                        {activePrompt.tips.map((tip) => (
+                          <li key={tip}>{tip}</li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="mt-1.5 space-y-1 text-xs text-slate-600 list-disc pl-4">
-                      {activePrompt.tips.map((tip) => (
-                        <li key={tip}>{tip}</li>
-                      ))}
-                    </ul>
-                  </div>
+                  )}
                 </div>
               )
             )}
@@ -404,28 +445,36 @@ function WritingLabContent() {
               >
                 {mm}:{ss}
               </span>
-              <button
-                onClick={() => setTimerRunning((r) => !r)}
-                className="rounded-md border border-slate-200 p-1 text-slate-600 hover:bg-slate-100"
-                title={timerRunning ? "Pause timer" : "Start timer"}
-              >
-                {timerRunning ? (
-                  <Pause className="h-3.5 w-3.5" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <button
-                onClick={() => {
-                  setTimerRunning(false);
-                  setSecondsLeft((taskType === "task1" ? 20 : 40) * 60);
-                  setElapsedSeconds(0);
-                }}
-                className="rounded-md border border-slate-200 p-1 text-slate-600 hover:bg-slate-100"
-                title="Reset timer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
+              {isExamMode ? (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-700">
+                  Exam Clock · Auto-Submits at 00:00
+                </span>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setTimerRunning((r) => !r)}
+                    className="rounded-md border border-slate-200 p-1 text-slate-600 hover:bg-slate-100"
+                    title={timerRunning ? "Pause timer" : "Start timer"}
+                  >
+                    {timerRunning ? (
+                      <Pause className="h-3.5 w-3.5" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setTimerRunning(false);
+                      setSecondsLeft((taskType === "task1" ? 20 : 40) * 60);
+                      setElapsedSeconds(0);
+                    }}
+                    className="rounded-md border border-slate-200 p-1 text-slate-600 hover:bg-slate-100"
+                    title="Reset timer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
             </div>
 
             <div

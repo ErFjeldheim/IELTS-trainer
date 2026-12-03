@@ -22,8 +22,9 @@ src/
 ├── app/
 │   ├── layout.tsx, globals.css        # Root layout & Tailwind v4 theme
 │   ├── login/page.tsx                 # Single-user sign-in page
-│   ├── page.tsx                       # Readiness dashboard (countdown, Start Training CTA, 4 sub-tests)
+│   ├── page.tsx                       # Readiness dashboard (countdown, Practice/Exam mode cards, Start Training CTA)
 │   ├── roadmap/page.tsx               # 10-day chronological training roadmap (Dec 3 -> Dec 12)
+│   ├── exam/page.tsx                  # Full automated proctored IELTS Academic Exam Simulator (L->R->W1->W2->S)
 │   ├── writing/page.tsx               # Academic Writing Task 1 (charts/tables) & Task 2
 │   ├── speaking/page.tsx              # Speaking Parts 1–3, MediaRecorder + Whisper STT
 │   ├── reading/page.tsx               # Split-pane timed Academic Reading exam
@@ -43,7 +44,8 @@ src/
 │       └── vocab/route.ts & vocab/[id]/route.ts
 ├── proxy.ts                           # Next.js 16 route gate enforcing signed session cookies
 ├── components/
-│   ├── Navbar.tsx                     # Top navigation, countdown pill, Sign out button
+│   ├── Navbar.tsx                     # Top navigation, Practice/Exam switcher, countdown, Sign out
+│   ├── TrainingModeContext.tsx        # Global Practice vs Exam mode context persisted in localStorage
 │   ├── BandBadge.tsx                  # Band badge & 5.5 floor / 6.5 target status pills
 │   ├── RoadmapStepBanner.tsx          # Guided banner & next-step handoff inside modules
 │   └── Task1Visual.tsx                # Bar chart & table renderer for Writing Task 1

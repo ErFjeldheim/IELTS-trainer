@@ -21,6 +21,7 @@ import {
   markRoadmapStepComplete,
   RoadmapStepBanner,
 } from "@/components/RoadmapStepBanner";
+import { useTrainingMode } from "@/components/TrainingModeContext";
 import {
   LISTENING_EXERCISES,
   type ListeningExercise,
@@ -50,6 +51,7 @@ function formatClock(seconds: number): string {
 }
 
 function ListeningSimulatorContent() {
+  const { isExamMode } = useTrainingMode();
   const searchParams = useSearchParams();
   const roadmapStepId = searchParams.get("roadmapStep");
   const requestedExerciseId = searchParams.get("exercise");
@@ -66,9 +68,14 @@ function ListeningSimulatorContent() {
     useState<ListeningExercise[]>(LISTENING_EXERCISES);
   const [selectedId, setSelectedId] = useState<string>(initialExercise.id);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [strictExamMode, setStrictExamMode] = useState(true);
+  const [practiceStrictToggle, setPracticeStrictToggle] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [hasCompletedPlayback, setHasCompletedPlayback] = useState(false);
+  const [examReviewSeconds, setExamReviewSeconds] = useState<number | null>(null);
+
+  // Effective strict mode: always locked ON in Exam Mode, user-choice in Practice Mode
+  const strictExamMode = isExamMode ? true : practiceStrictToggle;
+  const effectivePlaybackRate = isExamMode ? 1.0 : playbackRate;
 
   // Real HTML5 audio player state
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -112,9 +119,23 @@ function ListeningSimulatorContent() {
   // Keep playbackRate synced live with <audio> element
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.playbackRate = playbackRate;
+      audioRef.current.playbackRate = effectivePlaybackRate;
     }
-  }, [playbackRate]);
+  }, [effectivePlaybackRate]);
+
+  // Exam Mode: 20-second answer check countdown after recording finishes -> auto-submit!
+  const handleSubmitRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!isExamMode || examReviewSeconds === null || graded || submitting) return;
+    if (examReviewSeconds <= 0) {
+      handleSubmitRef.current();
+      return;
+    }
+    const id = setInterval(() => {
+      setExamReviewSeconds((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isExamMode, examReviewSeconds, graded, submitting]);
 
   useEffect(() => {
     if (!autogenSection || autogenRef.current) return;
@@ -177,6 +198,7 @@ function ListeningSimulatorContent() {
     setCurrentTime(0);
     setDuration(0);
     setHasCompletedPlayback(false);
+    setExamReviewSeconds(null);
   }
 
   function selectExercise(ex: ListeningExercise) {
@@ -372,6 +394,12 @@ function ListeningSimulatorContent() {
     }
   }
 
+  useEffect(() => {
+    handleSubmitRef.current = () => {
+      void handleSubmit();
+    };
+  });
+
   const progressPct =
     duration > 0
       ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
@@ -412,6 +440,9 @@ function ListeningSimulatorContent() {
           setIsPlaying(false);
           setHasCompletedPlayback(true);
           if (duration > 0) setCurrentTime(duration);
+          if (isExamMode && !graded) {
+            setExamReviewSeconds(20);
+          }
         }}
         onError={() => {
           setIsPlaying(false);
@@ -506,24 +537,36 @@ function ListeningSimulatorContent() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={strictExamMode}
-                    onChange={(e) => setStrictExamMode(e.target.checked)}
-                  />
-                  Strict Exam Mode (1 play)
-                </label>
+                {isExamMode ? (
+                  <span className="rounded-full bg-rose-100 px-3 py-1 font-bold text-rose-700">
+                    {examReviewSeconds !== null && !graded
+                      ? `Exam Mode · Auto-submitting in ${examReviewSeconds}s`
+                      : "Exam Mode · 1 Play · 1.0× Locked · Auto-Submits"}
+                  </span>
+                ) : (
+                  <>
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={practiceStrictToggle}
+                        onChange={(e) =>
+                          setPracticeStrictToggle(e.target.checked)
+                        }
+                      />
+                      1-Play Drill
+                    </label>
 
-                <select
-                  value={playbackRate}
-                  onChange={(e) => setPlaybackRate(Number(e.target.value))}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700"
-                >
-                  <option value={0.85}>0.85× Slow</option>
-                  <option value={1}>1.0× Exam Speed</option>
-                  <option value={1.15}>1.15× Fast</option>
-                </select>
+                    <select
+                      value={playbackRate}
+                      onChange={(e) => setPlaybackRate(Number(e.target.value))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700"
+                    >
+                      <option value={0.85}>0.85× Slow</option>
+                      <option value={1}>1.0× Exam Speed</option>
+                      <option value={1.15}>1.15× Fast</option>
+                    </select>
+                  </>
+                )}
               </div>
             </div>
 

@@ -31,6 +31,57 @@ export function calculateOverallBand(scores: Array<number | null | undefined>): 
   return roundIeltsBand(avg);
 }
 
+/**
+ * Official IELTS Academic Writing weighting:
+ * Task 1 = 1/3 weight, Task 2 = 2/3 weight, rounded to nearest 0.5 band.
+ */
+export function calculateWritingCombinedBand(
+  task1Band: number,
+  task2Band: number
+): number {
+  return roundIeltsBand((task1Band + task2Band * 2) / 3);
+}
+
+export function evaluateExamOutcome(scores: {
+  listening: number;
+  reading: number;
+  writing: number;
+  speaking: number;
+}): {
+  overallBand: number;
+  anyBelowFloor: boolean;
+  passedGoal: boolean;
+  belowFloorModules: string[];
+} {
+  const overallBand =
+    calculateOverallBand([
+      scores.listening,
+      scores.reading,
+      scores.writing,
+      scores.speaking,
+    ]) ?? 0;
+
+  const entries: Array<[string, number]> = [
+    ["Listening", scores.listening],
+    ["Reading", scores.reading],
+    ["Writing", scores.writing],
+    ["Speaking", scores.speaking],
+  ];
+  const belowFloorModules = entries
+    .filter(([, band]) => band < MIN_SUBTEST_BAND)
+    .map(([name]) => name);
+
+  const anyBelowFloor = belowFloorModules.length > 0;
+  const passedGoal = !anyBelowFloor && overallBand >= TARGET_OVERALL_BAND;
+
+  return {
+    overallBand,
+    anyBelowFloor,
+    passedGoal,
+    belowFloorModules,
+  };
+}
+
 export function getSubtestStatus(band: number | null): SubtestStatus {
   if (band === null || Number.isNaN(band)) return "none";
   if (band < MIN_SUBTEST_BAND) return "below_floor";

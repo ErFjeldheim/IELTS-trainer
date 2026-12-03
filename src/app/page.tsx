@@ -15,10 +15,12 @@ import {
   Mic,
   PenTool,
   Play,
+  ShieldAlert,
   Sparkles,
   Target,
 } from "lucide-react";
 import { BandBadge, StatusPill } from "@/components/BandBadge";
+import { useTrainingMode } from "@/components/TrainingModeContext";
 import { formatBand, MIN_SUBTEST_BAND, TARGET_OVERALL_BAND } from "@/lib/ielts-scoring";
 import type { RoadmapStep } from "@/lib/roadmap";
 
@@ -104,6 +106,7 @@ const MODULE_META = {
 };
 
 export default function DashboardPage() {
+  const { mode, setMode } = useTrainingMode();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -202,6 +205,92 @@ export default function DashboardPage() {
           Could not load database stats: {error}
         </div>
       )}
+
+      {/* Practice Mode vs Exam Mode Selector */}
+      <section className="grid gap-4 sm:grid-cols-2">
+        <div
+          className={`rounded-2xl border p-5 transition ${
+            mode === "practice"
+              ? "border-indigo-400 bg-indigo-50/50 ring-2 ring-indigo-100"
+              : "border-slate-200 bg-white"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-indigo-700">
+              <Sparkles className="h-4 w-4" />
+              Practice Mode
+            </span>
+            {mode === "practice" && (
+              <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                Active
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            Learn without test-day pressure: manual Start/Pause timers, Band 6.5+ tips visible, replayable &amp; seekable Listening audio, and unlimited Speaking retakes.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {mode !== "practice" && (
+              <button
+                type="button"
+                onClick={() => setMode("practice")}
+                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                Switch to Practice Mode
+              </button>
+            )}
+            <Link
+              href={data?.roadmap.nextStep?.href ?? "/roadmap"}
+              onClick={() => setMode("practice")}
+              className="rounded-lg border border-indigo-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+            >
+              Continue Guided Practice →
+            </Link>
+          </div>
+        </div>
+
+        <div
+          className={`rounded-2xl border p-5 transition ${
+            mode === "exam"
+              ? "border-rose-400 bg-rose-50/60 ring-2 ring-rose-100"
+              : "border-slate-200 bg-white"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-rose-700">
+              <ShieldAlert className="h-4 w-4" />
+              Exam Mode (Real Test Simulation)
+            </span>
+            {mode === "exam" && (
+              <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                Active
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            Identical to the real IELTS computer test: timers auto-start, hints &amp; pausing are locked, and the app automatically submits and pushes you forward when time expires—even if unfinished.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              href="/exam"
+              onClick={() => setMode("exam")}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-rose-700"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Start Full 4-Part Exam
+            </Link>
+            {mode !== "exam" && (
+              <button
+                type="button"
+                onClick={() => setMode("exam")}
+                className="rounded-lg border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+              >
+                Enable Exam Mode on Modules
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Guided Chronological Training CTA */}
       <section className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-xs">

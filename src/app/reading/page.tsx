@@ -15,6 +15,7 @@ import {
   markRoadmapStepComplete,
   RoadmapStepBanner,
 } from "@/components/RoadmapStepBanner";
+import { useTrainingMode } from "@/components/TrainingModeContext";
 import { READING_PASSAGES, type ReadingPassage } from "@/lib/ielts-content";
 import type { RoadmapStep } from "@/lib/roadmap";
 
@@ -34,6 +35,7 @@ interface GradedResult {
 }
 
 function ReadingExamContent() {
+  const { isExamMode } = useTrainingMode();
   const searchParams = useSearchParams();
   const roadmapStepId = searchParams.get("roadmapStep");
   const requestedPassageId = searchParams.get("passage");
@@ -59,6 +61,8 @@ function ReadingExamContent() {
   const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const autogenRef = useRef(false);
+  const autoSubmittedRef = useRef(false);
+  const handleSubmitRef = useRef<() => void>(() => {});
 
   const activePassage =
     passages.find((p) => p.id === selectedId) ?? passages[0];
@@ -94,14 +98,32 @@ function ReadingExamContent() {
     };
   }, [shouldAutogen]);
 
+  const activeTimerRunning = isExamMode
+    ? !graded && !submitting && secondsLeft > 0
+    : timerRunning;
+
   useEffect(() => {
-    if (!timerRunning) return;
+    if (!activeTimerRunning) return;
     const id = setInterval(() => {
       setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
       setElapsedSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(id);
-  }, [timerRunning]);
+  }, [activeTimerRunning]);
+
+  // Exam Mode: auto-submit immediately when timer hits 00:00
+  useEffect(() => {
+    if (
+      isExamMode &&
+      secondsLeft === 0 &&
+      !graded &&
+      !submitting &&
+      !autoSubmittedRef.current
+    ) {
+      autoSubmittedRef.current = true;
+      handleSubmitRef.current();
+    }
+  }, [isExamMode, secondsLeft, graded, submitting]);
 
   function selectPassage(p: ReadingPassage) {
     setSelectedId(p.id);
@@ -111,6 +133,7 @@ function ReadingExamContent() {
     setSecondsLeft(p.recommendedMinutes * 60);
     setElapsedSeconds(0);
     setTimerRunning(false);
+    autoSubmittedRef.current = false;
   }
 
   async function handleGeneratePassage() {
@@ -177,6 +200,12 @@ function ReadingExamContent() {
       setSubmitting(false);
     }
   }
+
+  useEffect(() => {
+    handleSubmitRef.current = () => {
+      void handleSubmit();
+    };
+  });
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
@@ -275,17 +304,29 @@ function ReadingExamContent() {
           <div className="lg:col-span-5 space-y-4">
             <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                <Clock className="h-4 w-4 text-sky-600" />
-                <span className="font-mono text-sm font-bold">
+                <Clock
+                  className={`h-4 w-4 ${secondsLeft <= 120 && isExamMode ? "text-rose-600 animate-pulse" : "text-sky-600"}`}
+                />
+                <span
+                  className={`font-mono text-sm font-bold ${
+                    secondsLeft <= 120 && isExamMode ? "text-rose-600" : ""
+                  }`}
+                >
                   {mm}:{ss}
                 </span>
               </div>
-              <button
-                onClick={() => setTimerRunning((r) => !r)}
-                className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                {timerRunning ? "Pause Timer" : "Start Timer"}
-              </button>
+              {isExamMode ? (
+                <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-rose-700">
+                  Exam Clock · Auto-Submits at 00:00
+                </span>
+              ) : (
+                <button
+                  onClick={() => setTimerRunning((r) => !r)}
+                  className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {timerRunning ? "Pause Timer" : "Start Timer"}
+                </button>
+              )}
             </div>
 
             <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">

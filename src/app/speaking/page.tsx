@@ -18,6 +18,7 @@ import {
   markRoadmapStepComplete,
   RoadmapStepBanner,
 } from "@/components/RoadmapStepBanner";
+import { useTrainingMode } from "@/components/TrainingModeContext";
 import { SPEAKING_PROMPTS, type SpeakingPrompt } from "@/lib/ielts-content";
 import type { RoadmapStep } from "@/lib/roadmap";
 
@@ -49,6 +50,7 @@ interface SpeakingEvaluation {
 }
 
 function SpeakingStudioContent() {
+  const { isExamMode } = useTrainingMode();
   const searchParams = useSearchParams();
   const roadmapStepId = searchParams.get("roadmapStep");
   const rawPart = searchParams.get("part");
@@ -92,6 +94,11 @@ function SpeakingStudioContent() {
   const [nextRoadmapStep, setNextRoadmapStep] = useState<RoadmapStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedVocab, setSavedVocab] = useState<Record<string, boolean>>({});
+  const examAutoStopRef = useRef(false);
+  const startRecordingRef = useRef<() => void>(() => {});
+  const stopRecordingRef = useRef<() => void>(() => {});
+  const autoEvaluateAfterStopRef = useRef(false);
+  const handleEvaluateBlobRef = useRef<(blob: Blob) => void>(() => {});
 
   const filteredPrompts = useMemo(
     () => prompts.filter((p) => p.part === part),
@@ -134,25 +141,43 @@ function SpeakingStudioContent() {
     };
   }, [shouldAutogen, initialPart]);
 
+  const activePrepRunning = isExamMode
+    ? !recording && !audioBlob && !evaluation && prepSecondsLeft > 0
+    : prepRunning;
+
   useEffect(() => {
-    if (!prepRunning) return;
+    if (!activePrepRunning) return;
     const id = setInterval(() => {
       setPrepSecondsLeft((s) => {
         if (s <= 1) {
           setPrepRunning(false);
+          if (isExamMode) {
+            setTimeout(() => startRecordingRef.current(), 0);
+          }
           return 0;
         }
         return s - 1;
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [prepRunning]);
+  }, [activePrepRunning, isExamMode]);
 
   useEffect(() => {
     if (!recording) return;
-    const id = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+    const maxSpeak = activePrompt?.speakSeconds ?? 120;
+    const id = setInterval(() => {
+      setRecordSeconds((s) => {
+        const next = s + 1;
+        if (isExamMode && next >= maxSpeak && !examAutoStopRef.current) {
+          examAutoStopRef.current = true;
+          autoEvaluateAfterStopRef.current = true;
+          setTimeout(() => stopRecordingRef.current(), 0);
+        }
+        return next;
+      });
+    }, 1000);
     return () => clearInterval(id);
-  }, [recording]);
+  }, [recording, isExamMode, activePrompt]);
 
   useEffect(() => {
     return () => {
@@ -240,9 +265,14 @@ function SpeakingStudioContent() {
         if (audioUrl) URL.revokeObjectURL(audioUrl);
         setAudioUrl(URL.createObjectURL(blob));
         stream.getTracks().forEach((t) => t.stop());
+        if (autoEvaluateAfterStopRef.current) {
+          autoEvaluateAfterStopRef.current = false;
+          handleEvaluateBlobRef.current(blob);
+        }
       };
 
       mediaRecorderRef.current = recorder;
+      examAutoStopRef.current = false;
       setRecordSeconds(0);
       setAudioBlob(null);
       recorder.start();
@@ -284,7 +314,7 @@ function SpeakingStudioContent() {
     }
   }
 
-  async function handleEvaluate() {
+  async function handleEvaluate(overrideBlob?: Blob) {
     if (!activePrompt) return;
     setEvaluating(true);
     setError(null);
@@ -297,11 +327,12 @@ function SpeakingStudioContent() {
       formData.append("prompt", activePrompt.questions.join("\n"));
       formData.append("durationSeconds", String(recordSeconds));
 
-      if (audioBlob) {
-        const ext = audioBlob.type.includes("mp4") ? "m4a" : "webm";
+      const blobToUse = overrideBlob ?? audioBlob;
+      if (blobToUse) {
+        const ext = blobToUse.type.includes("mp4") ? "m4a" : "webm";
         formData.append(
           "audio",
-          new File([audioBlob], `speaking.${ext}`, { type: audioBlob.type })
+          new File([blobToUse], `speaking.${ext}`, { type: blobToUse.type })
         );
       } else if (manualTranscript.trim()) {
         formData.append("transcript", manualTranscript.trim());
@@ -333,6 +364,18 @@ function SpeakingStudioContent() {
       setEvaluating(false);
     }
   }
+
+  useEffect(() => {
+    startRecordingRef.current = () => {
+      void startRecording();
+    };
+    stopRecordingRef.current = () => {
+      stopRecording();
+    };
+    handleEvaluateBlobRef.current = (blob: Blob) => {
+      void handleEvaluate(blob);
+    };
+  });
 
   async function savePhrase(item: {
     basic: string;
@@ -505,16 +548,18 @@ function SpeakingStudioContent() {
               />
             </div>
 
-            <div className="rounded-lg bg-emerald-50/70 p-3.5">
-              <div className="text-xs font-semibold text-emerald-900">
-                Band 6.5+ Speaking Tips
+            {!isExamMode && (
+              <div className="rounded-lg bg-emerald-50/70 p-3.5">
+                <div className="text-xs font-semibold text-emerald-900">
+                  Band 6.5+ Speaking Tips (Practice Mode)
+                </div>
+                <ul className="mt-1 space-y-1 text-xs text-emerald-900/80 list-disc pl-4">
+                  {activePrompt.band65Tips.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
               </div>
-              <ul className="mt-1 space-y-1 text-xs text-emerald-900/80 list-disc pl-4">
-                {activePrompt.band65Tips.map((t) => (
-                  <li key={t}>{t}</li>
-                ))}
-              </ul>
-            </div>
+            )}
           </div>
         )}
 
@@ -579,7 +624,7 @@ function SpeakingStudioContent() {
             )}
 
             <button
-              onClick={handleEvaluate}
+              onClick={() => void handleEvaluate()}
               disabled={evaluating || (!audioBlob && !manualTranscript.trim())}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >

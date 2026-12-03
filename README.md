@@ -8,6 +8,9 @@ Live deployment: **https://ielts.fjelldata.com**
 
 ## Features
 
+- **Practice Mode vs. Exam Mode (`/exam` + global switcher)**:
+  - **Practice Mode**: Relaxed study mode with manual Start/Pause/Reset timers, Band 6.5+ tips checklists, replayable/seekable Listening audio, and unlimited Speaking retakes.
+  - **Exam Mode**: Enforces real IELTS test conditions across every module (auto-starting timers, hidden hints, no pausing, auto-submit at `00:00` even if unfinished), plus a dedicated **Full 4-Part Proctored Exam Simulator (`/exam`)** that pushes you automatically through **Listening → Academic Reading → Writing Task 1 → Writing Task 2 → Speaking → Official Test Report Form** (with official 1/3 Task 1 + 2/3 Task 2 Writing weighting).
 - **10-Day Guided Training Roadmap (`/roadmap`)**:
   - Structured chronological study schedule from **Day 1 (Dec 3)** through **Day 10 (Dec 12)** with a single **"Start Training"** / **"Continue Training"** button on both the Dashboard and Roadmap page
   - Deep-links straight into each module (including auto-generated AI practice sets on later days), auto-completes graded steps upon submission, saves progress in PostgreSQL, and hands off immediately to the next chronological step
