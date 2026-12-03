@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { z } from "zod";
 
 export type ProviderName = "groq" | "openrouter" | "gemini";
+export type LlmTier = "generate" | "evaluate";
 
 interface ProviderTarget {
   provider: ProviderName;
@@ -11,7 +12,25 @@ interface ProviderTarget {
   extraHeaders?: Record<string, string>;
 }
 
-function getProviderChain(): ProviderTarget[] {
+const OPENROUTER_HEADERS = {
+  "HTTP-Referer": "https://ielts.fjelldata.com",
+  "X-Title": "IELTS Academic Trainer",
+};
+
+function getOpenRouterEvalModel(): string {
+  return (
+    process.env.OPENROUTER_EVAL_MODEL?.trim() ||
+    "anthropic/claude-sonnet-4.5"
+  );
+}
+
+function getOpenRouterAudioModel(): string {
+  return (
+    process.env.OPENROUTER_AUDIO_MODEL?.trim() || "google/gemini-2.5-flash"
+  );
+}
+
+function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
   const preferred = (process.env.LLM_PROVIDER ?? "groq").toLowerCase() as ProviderName;
   const targets: ProviderTarget[] = [];
 
@@ -19,7 +38,7 @@ function getProviderChain(): ProviderTarget[] {
   const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
-  const groqPrimary: ProviderTarget[] = groqKey
+  const groqTargets: ProviderTarget[] = groqKey
     ? [
         {
           provider: "groq",
@@ -31,24 +50,40 @@ function getProviderChain(): ProviderTarget[] {
           provider: "groq",
           baseURL: "https://api.groq.com/openai/v1",
           apiKey: groqKey,
-          model: process.env.GROQ_FALLBACK_MODEL?.trim() || "openai/gpt-oss-120b",
+          model:
+            process.env.GROQ_FALLBACK_MODEL?.trim() || "openai/gpt-oss-120b",
         },
       ]
     : [];
 
-  const openrouterTargets: ProviderTarget[] = openrouterKey
+  const openrouterEvalTargets: ProviderTarget[] = openrouterKey
+    ? [
+        {
+          provider: "openrouter",
+          baseURL: "https://openrouter.ai/api/v1",
+          apiKey: openrouterKey,
+          model: getOpenRouterEvalModel(),
+          extraHeaders: OPENROUTER_HEADERS,
+        },
+        {
+          provider: "openrouter",
+          baseURL: "https://openrouter.ai/api/v1",
+          apiKey: openrouterKey,
+          model: getOpenRouterAudioModel(),
+          extraHeaders: OPENROUTER_HEADERS,
+        },
+      ]
+    : [];
+
+  const openrouterGenTargets: ProviderTarget[] = openrouterKey
     ? [
         {
           provider: "openrouter",
           baseURL: "https://openrouter.ai/api/v1",
           apiKey: openrouterKey,
           model:
-            process.env.OPENROUTER_MODEL?.trim() ||
-            "meta-llama/llama-3.3-70b-instruct:free",
-          extraHeaders: {
-            "HTTP-Referer": "https://ielts.fjelldata.com",
-            "X-Title": "IELTS Academic Trainer",
-          },
+            process.env.OPENROUTER_MODEL?.trim() || getOpenRouterAudioModel(),
+          extraHeaders: OPENROUTER_HEADERS,
         },
       ]
     : [];
@@ -64,9 +99,18 @@ function getProviderChain(): ProviderTarget[] {
       ]
     : [];
 
+  // Smart hybrid routing:
+  // - "evaluate": prioritize OpenRouter frontier examiner when OPENROUTER_API_KEY is available
+  //   (falls back seamlessly to free Groq if credits run out or OpenRouter errors)
+  // - "generate": prioritize free Groq first to preserve OpenRouter credits for grading
+  if (tier === "evaluate" && openrouterKey) {
+    targets.push(...openrouterEvalTargets, ...groqTargets, ...geminiTargets);
+    return targets;
+  }
+
   const buckets: Record<ProviderName, ProviderTarget[]> = {
-    groq: groqPrimary,
-    openrouter: openrouterTargets,
+    groq: groqTargets,
+    openrouter: openrouterGenTargets,
     gemini: geminiTargets,
   };
 
@@ -85,15 +129,24 @@ function getProviderChain(): ProviderTarget[] {
 }
 
 export function getLlmStatus() {
-  const chain = getProviderChain();
-  const primary = chain[0] ?? null;
+  const genChain = getProviderChain("generate");
+  const evalChain = getProviderChain("evaluate");
+  const openrouterConfigured = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  const primaryEval = evalChain[0] ?? null;
+  const primaryGen = genChain[0] ?? null;
+
   return {
-    configured: Boolean(primary),
-    provider: primary?.provider ?? null,
-    model: primary?.model ?? null,
+    configured: Boolean(primaryEval || primaryGen),
+    provider: primaryEval?.provider ?? null,
+    model: primaryEval?.model ?? null,
+    generatorProvider: primaryGen?.provider ?? null,
+    generatorModel: primaryGen?.model ?? null,
+    nativeAudioConfigured: openrouterConfigured,
+    nativeAudioModel: openrouterConfigured ? getOpenRouterAudioModel() : null,
     whisperConfigured: Boolean(process.env.GROQ_API_KEY?.trim()),
-    whisperModel: process.env.GROQ_WHISPER_MODEL?.trim() || "whisper-large-v3-turbo",
-    fallbackCount: Math.max(0, chain.length - 1),
+    whisperModel:
+      process.env.GROQ_WHISPER_MODEL?.trim() || "whisper-large-v3-turbo",
+    fallbackCount: Math.max(0, evalChain.length - 1),
   };
 }
 
@@ -115,13 +168,14 @@ export async function generateStructuredJson<T extends z.ZodTypeAny>(params: {
   systemPrompt: string;
   userPrompt: string;
   schema: T;
+  tier?: LlmTier;
   temperature?: number;
   maxTokens?: number;
 }): Promise<{ data: z.infer<T>; provider: ProviderName; model: string }> {
-  const chain = getProviderChain();
+  const chain = getProviderChain(params.tier ?? "generate");
   if (chain.length === 0) {
     throw new Error(
-      "No LLM API key is configured. Please set GROQ_API_KEY (or OPENROUTER_API_KEY / GEMINI_API_KEY) in environment variables."
+      "No LLM API key is configured. Please set GROQ_API_KEY or OPENROUTER_API_KEY in environment variables."
     );
   }
 
@@ -168,6 +222,98 @@ export async function generateStructuredJson<T extends z.ZodTypeAny>(params: {
   throw new Error(`All LLM providers failed. Details: ${errors.join(" | ")}`);
 }
 
+export function detectOpenRouterAudioFormat(
+  mimeType: string,
+  fileName: string
+): "webm" | "wav" | "mp3" | "ogg" | "m4a" {
+  const lower = `${mimeType} ${fileName}`.toLowerCase();
+  if (lower.includes("wav")) return "wav";
+  if (lower.includes("mp3") || lower.includes("mpeg")) return "mp3";
+  if (lower.includes("ogg")) return "ogg";
+  if (lower.includes("mp4") || lower.includes("m4a") || lower.includes("aac")) {
+    return "m4a";
+  }
+  return "webm";
+}
+
+/**
+ * Sends raw recorded Speaking audio directly to an audio-capable OpenRouter
+ * multimodal model (default: google/gemini-2.5-flash) so the examiner hears
+ * true pronunciation, word stress, intonation, and hesitation rhythm.
+ */
+export async function generateStructuredJsonWithAudio<
+  T extends z.ZodTypeAny,
+>(params: {
+  systemPrompt: string;
+  userPrompt: string;
+  audioBase64: string;
+  audioFormat: "webm" | "wav" | "mp3" | "ogg" | "m4a";
+  schema: T;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<{ data: z.infer<T>; provider: ProviderName; model: string }> {
+  const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!openrouterKey) {
+    throw new Error("OPENROUTER_API_KEY is not configured for native audio");
+  }
+
+  const model = getOpenRouterAudioModel();
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${openrouterKey}`,
+      "Content-Type": "application/json",
+      ...OPENROUTER_HEADERS,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: params.temperature ?? 0.25,
+      max_tokens: params.maxTokens ?? 2600,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: params.systemPrompt },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: params.userPrompt },
+            {
+              type: "input_audio",
+              input_audio: {
+                data: params.audioBase64,
+                format: params.audioFormat,
+              },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(
+      `OpenRouter audio request failed (${res.status}): ${errBody.slice(0, 300)}`
+    );
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = json.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error("Empty response from OpenRouter multimodal model");
+  }
+
+  const parsedJson = JSON.parse(extractJsonObject(content));
+  const validated = params.schema.parse(parsedJson);
+
+  return {
+    data: validated,
+    provider: "openrouter",
+    model,
+  };
+}
+
 export async function transcribeAudioWithGroq(file: File): Promise<{
   text: string;
   model: string;
@@ -179,7 +325,8 @@ export async function transcribeAudioWithGroq(file: File): Promise<{
     );
   }
 
-  const model = process.env.GROQ_WHISPER_MODEL?.trim() || "whisper-large-v3-turbo";
+  const model =
+    process.env.GROQ_WHISPER_MODEL?.trim() || "whisper-large-v3-turbo";
   const client = new OpenAI({
     apiKey: groqKey,
     baseURL: "https://api.groq.com/openai/v1",

@@ -113,6 +113,7 @@ ${body.essay}
       systemPrompt,
       userPrompt,
       schema: llmResponseSchema,
+      tier: "evaluate",
       temperature: 0.2,
       maxTokens: 2800,
     });

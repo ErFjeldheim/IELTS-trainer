@@ -31,6 +31,7 @@ interface SpeakingEvaluation {
   provider: string;
   model: string;
   whisperModel: string | null;
+  nativeAudioGraded?: boolean;
   criteria: {
     fluencyCoherence: { band: number; comment: string };
     lexicalResource: { band: number; comment: string };
@@ -649,9 +650,16 @@ function SpeakingStudioContent() {
         <section className="space-y-5 rounded-2xl border border-emerald-200 bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                Speaking Report · {evaluation.provider} ({evaluation.model})
-                {evaluation.whisperModel ? ` + ${evaluation.whisperModel}` : ""}
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                <span>
+                  Speaking Report · {evaluation.provider} ({evaluation.model})
+                  {evaluation.whisperModel ? ` + ${evaluation.whisperModel}` : ""}
+                </span>
+                {evaluation.nativeAudioGraded && (
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 normal-case">
+                    Native Audio Pronunciation Graded ✓
+                  </span>
+                )}
               </div>
               <h2 className="mt-1 text-xl font-bold text-slate-900">
                 Examiner Feedback

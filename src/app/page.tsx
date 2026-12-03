@@ -70,6 +70,10 @@ interface DashboardData {
     configured: boolean;
     provider: string | null;
     model: string | null;
+    generatorProvider: string | null;
+    generatorModel: string | null;
+    nativeAudioConfigured: boolean;
+    nativeAudioModel: string | null;
     whisperConfigured: boolean;
   };
 }
@@ -169,12 +173,14 @@ export default function DashboardPage() {
                   : "AI Key Pending"}
               </div>
               <div className="text-[11px] text-slate-300">
-                {data?.llm.model ?? "Configure GROQ_API_KEY"}
+                Examiner: {data?.llm.model ?? "Configure API key"}
               </div>
               <div className="text-[11px] text-emerald-300">
-                {data?.llm.whisperConfigured
-                  ? "Whisper Voice STT: Active"
-                  : "Voice STT: Manual transcript"}
+                {data?.llm.nativeAudioConfigured
+                  ? `Native Audio Pronunciation: ${data.llm.nativeAudioModel}`
+                  : data?.llm.whisperConfigured
+                    ? "Whisper Voice STT: Active"
+                    : "Voice STT: Manual transcript"}
               </div>
             </div>
           </div>

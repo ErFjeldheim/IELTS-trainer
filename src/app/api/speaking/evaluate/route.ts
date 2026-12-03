@@ -8,7 +8,13 @@ import {
   roundIeltsBand,
   TARGET_OVERALL_BAND,
 } from "@/lib/ielts-scoring";
-import { generateStructuredJson, transcribeAudioWithGroq } from "@/lib/llm";
+import {
+  detectOpenRouterAudioFormat,
+  generateStructuredJson,
+  generateStructuredJsonWithAudio,
+  transcribeAudioWithGroq,
+  type ProviderName,
+} from "@/lib/llm";
 
 const speakingEvalSchema = z.object({
   criteria: z.object({
@@ -64,6 +70,8 @@ export async function POST(request: NextRequest) {
     let transcript = "";
     let durationSeconds = 0;
     let whisperModel: string | null = null;
+    let audioBase64: string | null = null;
+    let audioFormat: "webm" | "wav" | "mp3" | "ogg" | "m4a" = "webm";
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await request.formData();
@@ -75,7 +83,16 @@ export async function POST(request: NextRequest) {
       const audio = formData.get("audio");
 
       if (audio instanceof File && audio.size > 0) {
-        const transcribed = await transcribeAudioWithGroq(audio);
+        // Capture raw bytes for native multimodal pronunciation evaluation
+        const arrayBuf = await audio.arrayBuffer();
+        audioBase64 = Buffer.from(arrayBuf).toString("base64");
+        audioFormat = detectOpenRouterAudioFormat(audio.type, audio.name);
+
+        const transcribed = await transcribeAudioWithGroq(
+          new File([arrayBuf], audio.name || "speaking.webm", {
+            type: audio.type || "audio/webm",
+          })
+        );
         transcript = transcribed.text;
         whisperModel = transcribed.model;
       } else if (manualTranscript) {
@@ -110,12 +127,16 @@ export async function POST(request: NextRequest) {
     const wpm =
       durationSeconds >= 5 ? Math.round((words / durationSeconds) * 60) : null;
 
-    const systemPrompt = `You are a certified, strict IELTS Speaking Examiner evaluating a candidate preparing for IELTS Academic (target Band ${TARGET_OVERALL_BAND}, strict floor Band ${MIN_SUBTEST_BAND}).
-Evaluate the candidate's spoken transcript on all 4 official IELTS Speaking criteria (0.0 to 9.0 in 0.5 increments):
-1. fluencyCoherence (length of response, logical linking, hesitation/fillers, speech rate)
+    const buildSystemPrompt = (hasNativeAudio: boolean) => `You are a certified, strict IELTS Speaking Examiner evaluating a candidate preparing for IELTS Academic (target Band ${TARGET_OVERALL_BAND}, strict floor Band ${MIN_SUBTEST_BAND}).
+Evaluate the candidate's response on all 4 official IELTS Speaking criteria (0.0 to 9.0 in 0.5 increments):
+1. fluencyCoherence (length of response, logical linking, hesitation/fillers, speech rate, self-corrections)
 2. lexicalResource (idiomaticity, collocations, paraphrasing, precision)
 3. grammaticalRange (sentence variety, tense consistency, error frequency)
-4. pronunciationDelivery (note honestly in your comment that this is estimated from transcript clarity, pacing/WPM, filler frequency, and likely stress/chunking patterns—give actionable delivery tips!)
+4. pronunciationDelivery (${
+      hasNativeAudio
+        ? "LISTEN DIRECTLY to the attached audio recording! Grade authentic Pronunciation: phoneme clarity, word stress, sentence intonation/rhythm, connected speech, and intelligibility. Mention specific words or intonation patterns you heard in the audio."
+        : "Note honestly in your comment that this is estimated from transcript clarity, pacing/WPM, filler frequency, and phrasing patterns—give actionable delivery tips."
+    })
 
 Be realistic and never inflate scores. For Part 2, a response under 120 words or under 60 seconds should be penalized on Fluency & Coherence.
 
@@ -148,18 +169,62 @@ SPEAKING METRICS:
 - Duration: ${durationSeconds > 0 ? `${durationSeconds} seconds` : "not recorded"}
 - Estimated speaking pace: ${wpm ? `${wpm} words/minute (typical fluent range: 120-160 WPM)` : "N/A"}
 
-VERBATIM TRANSCRIPT:
+VERBATIM TRANSCRIPT (reference alongside audio):
 """
 ${transcript}
 """`;
 
-    const { data, provider, model } = await generateStructuredJson({
-      systemPrompt,
-      userPrompt,
-      schema: speakingEvalSchema,
-      temperature: 0.25,
-      maxTokens: 2600,
-    });
+    let data: z.infer<typeof speakingEvalSchema>;
+    let provider: ProviderName;
+    let model: string;
+    let nativeAudioGraded = false;
+
+    // Prefer native-audio multimodal evaluation on OpenRouter when raw audio is available
+    if (audioBase64 && process.env.OPENROUTER_API_KEY?.trim()) {
+      try {
+        const audioRes = await generateStructuredJsonWithAudio({
+          systemPrompt: buildSystemPrompt(true),
+          userPrompt,
+          audioBase64,
+          audioFormat,
+          schema: speakingEvalSchema,
+          temperature: 0.25,
+          maxTokens: 2600,
+        });
+        data = audioRes.data;
+        provider = audioRes.provider;
+        model = audioRes.model;
+        nativeAudioGraded = true;
+      } catch (audioErr) {
+        console.warn(
+          "Native audio OpenRouter evaluation failed, falling back to transcript evaluation:",
+          audioErr instanceof Error ? audioErr.message : audioErr
+        );
+        const fallback = await generateStructuredJson({
+          systemPrompt: buildSystemPrompt(false),
+          userPrompt,
+          schema: speakingEvalSchema,
+          tier: "evaluate",
+          temperature: 0.25,
+          maxTokens: 2600,
+        });
+        data = fallback.data;
+        provider = fallback.provider;
+        model = fallback.model;
+      }
+    } else {
+      const textRes = await generateStructuredJson({
+        systemPrompt: buildSystemPrompt(false),
+        userPrompt,
+        schema: speakingEvalSchema,
+        tier: "evaluate",
+        temperature: 0.25,
+        maxTokens: 2600,
+      });
+      data = textRes.data;
+      provider = textRes.provider;
+      model = textRes.model;
+    }
 
     const fc = roundIeltsBand(data.criteria.fluencyCoherence.band);
     const lr = roundIeltsBand(data.criteria.lexicalResource.band);
@@ -185,10 +250,20 @@ ${transcript}
       provider,
       model,
       whisperModel,
+      nativeAudioGraded,
       criteria: {
-        fluencyCoherence: { band: fc, comment: data.criteria.fluencyCoherence.comment },
-        lexicalResource: { band: lr, comment: data.criteria.lexicalResource.comment },
-        grammaticalRange: { band: gr, comment: data.criteria.grammaticalRange.comment },
+        fluencyCoherence: {
+          band: fc,
+          comment: data.criteria.fluencyCoherence.comment,
+        },
+        lexicalResource: {
+          band: lr,
+          comment: data.criteria.lexicalResource.comment,
+        },
+        grammaticalRange: {
+          band: gr,
+          comment: data.criteria.grammaticalRange.comment,
+        },
         pronunciationDelivery: {
           band: pr,
           comment: data.criteria.pronunciationDelivery.comment,
