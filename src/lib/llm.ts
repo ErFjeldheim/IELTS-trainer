@@ -40,20 +40,33 @@ function getOpenRouterAudioModel(): string {
   );
 }
 
-function getOpenRouterAudioFallbackModel(): string {
-  return (
-    process.env.OPENROUTER_AUDIO_FALLBACK_MODEL?.trim() ||
-    "google/gemini-3.8-flash"
-  );
+function getOpenRouterAudioFallbackModels(): string[] {
+  const configured = process.env.OPENROUTER_AUDIO_FALLBACK_MODEL?.trim();
+  if (configured) {
+    return [configured, "google/gemini-3.8-flash"];
+  }
+  return ["meta/muse-ember-1.1:free", "google/gemini-3.8-flash"];
 }
 
 function getOpenRouterGenModel(): string {
   return (
-    process.env.OPENROUTER_MODEL?.trim() || "anthropic/claude-haiku-5.5"
+    process.env.OPENROUTER_MODEL?.trim() || "meta/muse-ember-1.1:free"
   );
 }
 
-function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
+function getOpenRouterGenReasoningEffort(): "low" | "medium" | "high" | undefined {
+  const model = getOpenRouterGenModel();
+  const configured = process.env.OPENROUTER_GEN_REASONING_EFFORT?.trim().toLowerCase();
+  if (configured === "low" || configured === "medium" || configured === "high") {
+    return configured;
+  }
+  if (model.includes("muse-ember")) {
+    return "low";
+  }
+  return undefined;
+}
+
+export function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
   const preferred = (process.env.LLM_PROVIDER ?? "groq").toLowerCase() as ProviderName;
   const targets: ProviderTarget[] = [];
 
@@ -96,27 +109,45 @@ function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
           model: getOpenRouterAudioModel(),
           extraHeaders: OPENROUTER_HEADERS,
         },
-      ]
-    : [];
-
-  const openrouterGenTargets: ProviderTarget[] = openrouterKey
-    ? [
         {
           provider: "openrouter",
           baseURL: "https://openrouter.ai/api/v1",
           apiKey: openrouterKey,
-          model: getOpenRouterGenModel(),
+          model: "meta/muse-ember-1.1:free",
+          reasoningEffort: "high",
           extraHeaders: OPENROUTER_HEADERS,
         },
-        {
+      ]
+    : [];
+
+  const primaryOpenRouterGenModel = getOpenRouterGenModel();
+  const openrouterPrimaryGenTarget: ProviderTarget | null = openrouterKey
+    ? {
+        provider: "openrouter",
+        baseURL: "https://openrouter.ai/api/v1",
+        apiKey: openrouterKey,
+        model: primaryOpenRouterGenModel,
+        reasoningEffort: getOpenRouterGenReasoningEffort(),
+        extraHeaders: OPENROUTER_HEADERS,
+      }
+    : null;
+
+  const openrouterPaidGenFallbackTarget: ProviderTarget | null =
+    openrouterKey && primaryOpenRouterGenModel !== "meta/muse-ember"
+      ? {
           provider: "openrouter",
           baseURL: "https://openrouter.ai/api/v1",
           apiKey: openrouterKey,
           model: "meta/muse-ember",
+          reasoningEffort: "low",
           extraHeaders: OPENROUTER_HEADERS,
-        },
-      ]
-    : [];
+        }
+      : null;
+
+  const openrouterGenTargets: ProviderTarget[] = [
+    ...(openrouterPrimaryGenTarget ? [openrouterPrimaryGenTarget] : []),
+    ...(openrouterPaidGenFallbackTarget ? [openrouterPaidGenFallbackTarget] : []),
+  ];
 
   const geminiTargets: ProviderTarget[] = geminiKey
     ? [
@@ -130,11 +161,27 @@ function getProviderChain(tier: LlmTier = "generate"): ProviderTarget[] {
     : [];
 
   // Smart hybrid routing:
-  // - "evaluate": prioritize OpenRouter frontier examiner when OPENROUTER_API_KEY is available
-  //   (falls back seamlessly to free Groq if credits run out or OpenRouter errors)
-  // - "generate": prioritize free Groq first to preserve OpenRouter credits for grading
+  // - "evaluate": prioritize OpenRouter frontier examiner (GPT-6.2 Sol High -> Gemini 4 Hydrogen -> Muse Ember 1.1 free)
+  //   with seamless fallback to free Groq if credits run out or OpenRouter errors.
+  // - "generate": when the OpenRouter generator is a `:free` model (default: meta/muse-ember-1.1:free,
+  //   AA Index 41, 547 tok/s, $0.00), use it first, fail over to free Groq if rate-limited,
+  //   and only fall back to paid meta/muse-ember if both free tiers fail.
   if (tier === "evaluate" && openrouterKey) {
     targets.push(...openrouterEvalTargets, ...groqTargets, ...geminiTargets);
+    return targets;
+  }
+
+  if (
+    tier === "generate" &&
+    openrouterPrimaryGenTarget &&
+    primaryOpenRouterGenModel.endsWith(":free")
+  ) {
+    targets.push(
+      openrouterPrimaryGenTarget,
+      ...groqTargets,
+      ...(openrouterPaidGenFallbackTarget ? [openrouterPaidGenFallbackTarget] : []),
+      ...geminiTargets
+    );
     return targets;
   }
 
@@ -275,8 +322,9 @@ export function detectOpenRouterAudioFormat(
 
 /**
  * Sends raw recorded Speaking audio directly to an audio-capable OpenRouter
- * multimodal model (default: google/gemini-2.5-flash) so the examiner hears
- * true pronunciation, word stress, intonation, and hesitation rhythm.
+ * multimodal model (default: google/gemini-4-hydrogen -> meta/muse-ember-1.1:free
+ * -> google/gemini-3.8-flash) so the examiner hears true pronunciation, word stress,
+ * intonation, and hesitation rhythm.
  */
 export async function generateStructuredJsonWithAudio<
   T extends z.ZodTypeAny,
@@ -295,12 +343,13 @@ export async function generateStructuredJsonWithAudio<
   }
 
   const audioModels = Array.from(
-    new Set([getOpenRouterAudioModel(), getOpenRouterAudioFallbackModel()])
+    new Set([getOpenRouterAudioModel(), ...getOpenRouterAudioFallbackModels()])
   );
   const errors: string[] = [];
 
   for (const model of audioModels) {
     try {
+      const isMandatoryReasoning = model.includes("muse-ember");
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -310,8 +359,15 @@ export async function generateStructuredJsonWithAudio<
         },
         body: JSON.stringify({
           model,
-          temperature: params.temperature ?? 0.25,
-          max_tokens: params.maxTokens ?? 2600,
+          ...(isMandatoryReasoning
+            ? {
+                reasoning_effort: "medium",
+                max_tokens: Math.max(params.maxTokens ?? 2600, 8192),
+              }
+            : {
+                temperature: params.temperature ?? 0.25,
+                max_tokens: params.maxTokens ?? 2600,
+              }),
           response_format: { type: "json_object" },
           messages: [
             { role: "system", content: params.systemPrompt },

@@ -77,9 +77,9 @@ src/
 
 - All LLM calls go through `generateStructuredJson()` / `generateStructuredJsonWithAudio()` in `src/lib/llm.ts` and **must** validate model outputs with a `zod` schema.
 - Hybrid routing (benchmarked via Artificial Analysis Intelligence Index v5):
-  - **Writing Examiner (`tier: "evaluate"`):** OpenRouter `openai/gpt-6.2-sol` (`reasoning_effort: "high"`, AA Index 55–56) → `google/gemini-4-hydrogen` (AA Index 54) → free Groq fallback.
-  - **Speaking Native-Audio Examiner:** OpenRouter `google/gemini-4-hydrogen` (`input_audio`, AA Index 54) → `google/gemini-3.8-flash` → transcript fallback, paired with free Groq `whisper-large-v3-turbo` verbatim transcription.
-  - **Content Generators (`tier: "generate"`):** Free Groq (`llama-3.3-70b-versatile`) first → OpenRouter `anthropic/claude-haiku-5.5` (AA Index 37) / `meta/muse-ember` (AA Index 36) fallback.
+  - **Writing Examiner (`tier: "evaluate"`):** OpenRouter `openai/gpt-6.2-sol` (`reasoning_effort: "high"`, AA Index 55) → `google/gemini-4-hydrogen` (AA Index 51–54) → `meta/muse-ember-1.1:free` (`reasoning_effort: "high"`, AA Index 41, $0.00) → free Groq fallback.
+  - **Speaking Native-Audio Examiner:** OpenRouter `google/gemini-4-hydrogen` (`input_audio`, AA Index 51–54) → `meta/muse-ember-1.1:free` (`input_audio`, AA Index 41, $0.00) → `google/gemini-3.8-flash` (AA Index 31) → transcript fallback, paired with free Groq `whisper-large-v3-turbo` verbatim transcription.
+  - **Content Generators (`tier: "generate"`):** OpenRouter `meta/muse-ember-1.1:free` (`reasoning_effort: "low"`, AA Index 41, 547 tok/s, $0.00) → free Groq (`llama-3.3-70b-versatile`, `openai/gpt-oss-120b`) → paid OpenRouter `meta/muse-ember` (AA Index 36) fallback.
 - Never expose `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, or `DATABASE_URL` to client components (`NEXT_PUBLIC_*` must never hold secrets).
 - Keep IELTS evaluator prompts strict and calibrated (do not inflate band scores; enforce word-count minimums for Task 1 ≥150 words and Task 2 ≥250 words).
 
