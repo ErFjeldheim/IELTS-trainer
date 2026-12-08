@@ -1614,7 +1614,7 @@ export default function ExamSimulatorPage() {
                     else void submitSpeakingAndFinish();
                   }}
                   disabled={stageBusy}
-                  className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                  className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                   {speakingPhase === "p1_record"

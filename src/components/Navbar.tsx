@@ -25,6 +25,7 @@ import {
   TARGET_OVERALL_BAND,
 } from "@/lib/ielts-scoring";
 import { useTrainingMode } from "@/components/TrainingModeContext";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const NAV_GROUPS = [
   {
@@ -108,20 +109,20 @@ export function Navbar() {
             </div>
           </Link>
 
-          {/* Right controls: Practice/Exam toggle + Burger Menu button (mobile & desktop) */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Right controls: Practice/Exam toggle + Theme switch + Burger Menu button */}
+          <div className="flex items-center gap-2 shrink-0">
             <div
               role="group"
               aria-label="Training mode"
-              className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold"
+              className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
             >
               <button
                 type="button"
                 onClick={() => setMode("practice")}
                 className={`rounded-md px-2.5 py-1 transition ${
                   mode === "practice"
-                    ? "bg-white text-indigo-700 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-indigo-700 shadow-xs dark:bg-slate-700 dark:text-indigo-200"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
               >
                 Practice
@@ -132,19 +133,21 @@ export function Navbar() {
                 className={`rounded-md px-2.5 py-1 transition ${
                   mode === "exam"
                     ? "bg-rose-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-rose-700"
+                    : "text-slate-600 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-300"
                 }`}
               >
                 Exam
               </button>
             </div>
 
+            <ThemeToggle variant="icon" />
+
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
               aria-expanded={menuOpen}
               aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-100 hover:text-slate-900"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
             >
               {menuOpen ? (
                 <X className="h-4 w-4" />
@@ -170,7 +173,7 @@ export function Navbar() {
                 <Link
                   href="/exam"
                   onClick={() => setMenuOpen(false)}
-                  className="rounded bg-white px-2.5 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                  className="rounded bg-white px-2.5 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 dark:bg-white dark:text-rose-700 dark:hover:bg-rose-50"
                 >
                   Launch Full 4-Part Exam →
                 </Link>
@@ -262,6 +265,12 @@ export function Navbar() {
             </div>
 
             <div className="border-t border-slate-100 p-4 space-y-3 bg-slate-50/70">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600">
+                  Appearance
+                </span>
+                <ThemeToggle variant="segmented" />
+              </div>
               <div className="flex items-center justify-between rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-800">
                 <span className="inline-flex items-center gap-1.5">
                   <Calendar className="h-3.5 w-3.5" />

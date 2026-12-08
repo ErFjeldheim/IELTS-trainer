@@ -745,7 +745,7 @@ function ListeningSimulatorContent() {
                   )}
                   <button
                     onClick={stopAudio}
-                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
                   >
                     <Square className="h-4 w-4 fill-current" />
                     Stop

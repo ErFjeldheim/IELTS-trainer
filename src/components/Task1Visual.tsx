@@ -150,7 +150,7 @@ export function Task1Visual({ data }: { data: Task1ChartData }) {
                   x2={width - padR}
                   y1={y}
                   y2={y}
-                  stroke="#e2e8f0"
+                  className="stroke-slate-200 dark:stroke-slate-700"
                   strokeDasharray={t === 0 ? undefined : "3 3"}
                 />
                 <text
@@ -201,7 +201,7 @@ export function Task1Visual({ data }: { data: Task1ChartData }) {
                         cx={cx}
                         cy={cy}
                         r={4}
-                        fill="#ffffff"
+                        className="fill-white dark:fill-slate-900"
                         stroke={color}
                         strokeWidth={2.2}
                       />
@@ -293,11 +293,16 @@ export function Task1Visual({ data }: { data: Task1ChartData }) {
                       key={sl.cat}
                       d={describePieSlice(90, 90, 74, sl.startAngle, sl.endAngle)}
                       fill={sl.color}
-                      stroke="#ffffff"
+                      className="stroke-white dark:stroke-slate-900"
                       strokeWidth={1.5}
                     />
                   ))}
-                  <circle cx={90} cy={90} r={26} fill="#f8fafc" />
+                  <circle
+                    cx={90}
+                    cy={90}
+                    r={26}
+                    className="fill-slate-50 dark:fill-slate-900"
+                  />
                 </svg>
                 <div className="mt-2 grid w-full grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-700">
                   {slices.map((sl) => (

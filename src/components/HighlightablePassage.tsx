@@ -93,8 +93,8 @@ export function HighlightablePassage({
                     }}
                     className={`cursor-pointer rounded-xs px-0.5 transition-colors ${
                       isLit
-                        ? "bg-amber-200/90 text-slate-950"
-                        : "hover:bg-amber-100/50"
+                        ? "bg-amber-200/90 text-slate-950 dark:bg-amber-500/35 dark:text-amber-100"
+                        : "hover:bg-amber-100/50 dark:hover:bg-amber-500/20"
                     }`}
                   >
                     {sentence}{" "}

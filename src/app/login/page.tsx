@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, GraduationCap, Loader2, Lock } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 function sanitizeNext(value: string | null): string {
   if (!value) return "/";
@@ -54,7 +55,10 @@ function LoginForm() {
   }
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
+    <div className="relative flex min-h-[80vh] items-center justify-center px-4">
+      <div className="absolute top-0 right-4">
+        <ThemeToggle variant="segmented" />
+      </div>
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="flex flex-col items-center text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">

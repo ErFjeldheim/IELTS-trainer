@@ -589,7 +589,7 @@ function SpeakingStudioContent() {
               ) : (
                 <button
                   onClick={stopRecording}
-                  className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-6 py-3 text-sm font-bold text-white shadow-sm animate-pulse"
+                  className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-6 py-3 text-sm font-bold text-white shadow-sm animate-pulse dark:bg-slate-700 dark:hover:bg-slate-600"
                 >
                   <Square className="h-4 w-4 fill-current" />
                   Stop Recording
