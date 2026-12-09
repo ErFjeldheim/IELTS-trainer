@@ -10,6 +10,25 @@ const reqSchema = z.object({
   topicHint: z.string().trim().max(120).optional(),
 });
 
+function normalizeListeningQuestion(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+  const candidate =
+    obj.acceptedAnswers ??
+    obj.correctAnswers ??
+    obj.correctAnswer ??
+    obj.answer;
+  if (Array.isArray(candidate)) {
+    obj.acceptedAnswers = candidate
+      .map((v) => String(v ?? "").trim())
+      .filter(Boolean);
+  } else if (typeof candidate === "string" || typeof candidate === "number") {
+    const str = String(candidate).trim();
+    if (str) obj.acceptedAnswers = [str];
+  }
+  return obj;
+}
+
 const genSchema = z.object({
   section: z.string(),
   title: z.string(),
@@ -23,21 +42,24 @@ const genSchema = z.object({
         text: z.string(),
       })
     )
-    .min(5)
-    .max(10),
+    .min(4)
+    .max(24),
   questions: z
     .array(
-      z.object({
-        id: z.string(),
-        type: z.enum(["mcq", "short"]),
-        prompt: z.string(),
-        options: z.array(z.string()).optional(),
-        acceptedAnswers: z.array(z.string()).min(1),
-        explanation: z.string(),
-      })
+      z.preprocess(
+        normalizeListeningQuestion,
+        z.object({
+          id: z.string(),
+          type: z.enum(["mcq", "short"]),
+          prompt: z.string(),
+          options: z.array(z.string()).optional(),
+          acceptedAnswers: z.array(z.string()).min(1),
+          explanation: z.string(),
+        })
+      )
     )
-    .min(5)
-    .max(7),
+    .min(4)
+    .max(10),
 });
 
 export async function POST(request: NextRequest) {
@@ -54,8 +76,9 @@ export async function POST(request: NextRequest) {
     const { data } = await generateStructuredJson({
       systemPrompt: `You write exam-authentic IELTS Listening scripts and comprehension questions.
 Create ${style}
+Keep the script concise and natural with 6 to 12 spoken turns total.
 Create 6 questions in chronological order matching the audio (mix of "mcq" with 4 options and "short" 1-2 word/number/spelling answers).
-For "short" answers, include common acceptable variants in acceptedAnswers (e.g. ["15", "15 minutes", "fifteen"]).
+EVERY question (both "mcq" and "short") MUST include a non-empty "acceptedAnswers" array of strings. For "mcq", acceptedAnswers MUST contain the exact matching option string. For "short" answers, include common acceptable variants in acceptedAnswers (e.g. ["15", "15 minutes", "fifteen"]).
 
 Return ONLY valid JSON:
 {

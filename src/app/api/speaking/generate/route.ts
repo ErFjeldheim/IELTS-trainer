@@ -11,8 +11,8 @@ const genSchema = z.object({
   topic: z.string(),
   title: z.string(),
   instructions: z.string(),
-  questions: z.array(z.string()).min(3).max(6),
-  band65Tips: z.array(z.string()).min(2).max(4),
+  questions: z.array(z.string()).min(2).max(8),
+  band65Tips: z.array(z.string()).min(1).max(6),
 });
 
 export async function POST(request: NextRequest) {

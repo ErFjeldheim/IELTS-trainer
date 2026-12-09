@@ -6,6 +6,25 @@ const reqSchema = z.object({
   topicHint: z.string().trim().max(120).optional(),
 });
 
+function normalizeReadingQuestion(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+  const candidate =
+    obj.acceptedAnswers ??
+    obj.correctAnswers ??
+    obj.correctAnswer ??
+    obj.answer;
+  if (Array.isArray(candidate)) {
+    obj.acceptedAnswers = candidate
+      .map((v) => String(v ?? "").trim())
+      .filter(Boolean);
+  } else if (typeof candidate === "string" || typeof candidate === "number") {
+    const str = String(candidate).trim();
+    if (str) obj.acceptedAnswers = [str];
+  }
+  return obj;
+}
+
 const genSchema = z.object({
   title: z.string(),
   topic: z.string(),
@@ -16,21 +35,24 @@ const genSchema = z.object({
         text: z.string(),
       })
     )
-    .min(4)
-    .max(5),
+    .min(3)
+    .max(7),
   questions: z
     .array(
-      z.object({
-        id: z.string(),
-        type: z.enum(["tfng", "mcq", "short"]),
-        prompt: z.string(),
-        options: z.array(z.string()).optional(),
-        acceptedAnswers: z.array(z.string()).min(1),
-        explanation: z.string(),
-      })
+      z.preprocess(
+        normalizeReadingQuestion,
+        z.object({
+          id: z.string(),
+          type: z.enum(["tfng", "mcq", "short"]),
+          prompt: z.string(),
+          options: z.array(z.string()).optional(),
+          acceptedAnswers: z.array(z.string()).min(1),
+          explanation: z.string(),
+        })
+      )
     )
-    .min(6)
-    .max(8),
+    .min(5)
+    .max(10),
 });
 
 export async function POST(request: NextRequest) {

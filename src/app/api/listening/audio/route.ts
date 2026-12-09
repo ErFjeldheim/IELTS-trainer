@@ -15,7 +15,7 @@ const audioReqSchema = z.object({
       })
     )
     .min(1)
-    .max(15),
+    .max(25),
 });
 
 export async function POST(request: NextRequest) {

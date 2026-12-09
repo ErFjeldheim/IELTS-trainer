@@ -31,7 +31,7 @@ describe("LLM hybrid routing", () => {
         genChain.map((t) => `${t.provider}/${t.model}`),
         [
           "openrouter/meta/muse-ember-1.1:free",
-          "groq/llama-3.3-70b-versatile",
+          "groq/qwen/qwen3.8-27b",
           "groq/openai/gpt-oss-120b",
           "openrouter/meta/muse-ember",
         ]
@@ -45,7 +45,7 @@ describe("LLM hybrid routing", () => {
           "openrouter/openai/gpt-6.2-sol",
           "openrouter/google/gemini-4-hydrogen",
           "openrouter/meta/muse-ember-1.1:free",
-          "groq/llama-3.3-70b-versatile",
+          "groq/qwen/qwen3.8-27b",
           "groq/openai/gpt-oss-120b",
         ]
       );

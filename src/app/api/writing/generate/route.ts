@@ -11,11 +11,11 @@ const task1GenSchema = z.object({
   title: z.string(),
   category: z.string(),
   prompt: z.string(),
-  tips: z.array(z.string()).min(2).max(4),
+  tips: z.array(z.string()).min(1).max(6),
   chartData: z.object({
     chartType: z.enum(["bar", "table", "line", "pie"]),
     unit: z.string(),
-    categories: z.array(z.string()).min(3).max(6),
+    categories: z.array(z.string()).min(2).max(8),
     series: z
       .array(
         z.object({
@@ -23,8 +23,8 @@ const task1GenSchema = z.object({
           values: z.array(z.coerce.number()),
         })
       )
-      .min(2)
-      .max(4),
+      .min(1)
+      .max(6),
   }),
 });
 
@@ -32,7 +32,7 @@ const task2GenSchema = z.object({
   title: z.string(),
   category: z.string(),
   prompt: z.string(),
-  tips: z.array(z.string()).min(2).max(4),
+  tips: z.array(z.string()).min(1).max(6),
 });
 
 export async function POST(request: NextRequest) {
