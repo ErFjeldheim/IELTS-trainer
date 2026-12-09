@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureDatabaseReady, getDb } from "@/db";
 import { practiceSessions } from "@/db/schema";
+import { isIeltsAnswerMatch } from "@/lib/answer-matching";
 import {
   MIN_SUBTEST_BAND,
   rawScoreToAcademicReadingBand,
@@ -23,23 +24,12 @@ const submitSchema = z.object({
   ),
 });
 
-function normalizeAnswer(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[.,!?;:'"()]/g, "")
-    .replace(/\s+/g, " ");
-}
-
 export async function POST(request: NextRequest) {
   try {
     const body = submitSchema.parse(await request.json());
 
     const results = body.questions.map((q) => {
-      const normalizedUser = normalizeAnswer(q.userAnswer);
-      const isCorrect =
-        normalizedUser.length > 0 &&
-        q.acceptedAnswers.some((ans) => normalizeAnswer(ans) === normalizedUser);
+      const isCorrect = isIeltsAnswerMatch(q.userAnswer, q.acceptedAnswers);
 
       return {
         id: q.id,
